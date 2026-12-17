@@ -46,6 +46,7 @@ const changePasswordSchema = z.object({
 router.get('/config', (_req, res) => {
   res.json({
     googleEnabled: Boolean(env.googleClientId),
+    googleClientId: env.googleClientId || null,
   });
 });
 
@@ -132,39 +133,96 @@ router.post('/google', authLimiter, async (req, res, next) => {
       return;
     }
 
-    const { idToken } = z.object({ idToken: z.string().min(10) }).parse(req.body);
-    const verifyRes = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
-    );
-    if (!verifyRes.ok) {
-      res.status(401).json({ error: 'Invalid Google sign-in token' });
+    const { idToken, accessToken } = z
+      .object({
+        idToken: z.string().min(10).optional(),
+        accessToken: z.string().min(10).optional(),
+      })
+      .refine((v) => Boolean(v.idToken || v.accessToken), {
+        message: 'Either idToken or accessToken is required',
+      })
+      .parse(req.body);
+
+    let googleSub: string | undefined;
+    let googleEmail: string | undefined;
+    let googleName: string | undefined;
+
+    if (idToken) {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+      );
+      if (!verifyRes.ok) {
+        res.status(401).json({ error: 'Invalid Google sign-in token' });
+        return;
+      }
+
+      const payload = (await verifyRes.json()) as {
+        aud?: string;
+        sub?: string;
+        email?: string;
+        name?: string;
+      };
+
+      if (payload.aud !== env.googleClientId || !payload.email || !payload.sub) {
+        res.status(401).json({ error: 'Google token audience mismatch' });
+        return;
+      }
+
+      googleSub = payload.sub;
+      googleEmail = payload.email;
+      googleName = payload.name;
+    } else if (accessToken) {
+      const [infoRes, userInfoRes] = await Promise.all([
+        fetch(
+          `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(
+            accessToken
+          )}`
+        ),
+        fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }),
+      ]);
+
+      if (!infoRes.ok || !userInfoRes.ok) {
+        res.status(401).json({ error: 'Invalid Google access token' });
+        return;
+      }
+
+      const tokenInfo = (await infoRes.json()) as { aud?: string; azp?: string; sub?: string };
+      const userInfo = (await userInfoRes.json()) as {
+        sub?: string;
+        email?: string;
+        name?: string;
+      };
+
+      const matchesClient =
+        tokenInfo.aud === env.googleClientId || tokenInfo.azp === env.googleClientId;
+      if (!matchesClient || !userInfo.email || !userInfo.sub) {
+        res.status(401).json({ error: 'Google token client mismatch' });
+        return;
+      }
+
+      googleSub = userInfo.sub;
+      googleEmail = userInfo.email;
+      googleName = userInfo.name;
+    }
+
+    if (!googleEmail || !googleSub) {
+      res.status(401).json({ error: 'Could not verify Google account details' });
       return;
     }
 
-    const payload = (await verifyRes.json()) as {
-      aud?: string;
-      sub?: string;
-      email?: string;
-      name?: string;
-      email_verified?: string;
-    };
-
-    if (payload.aud !== env.googleClientId || !payload.email || !payload.sub) {
-      res.status(401).json({ error: 'Google token audience mismatch' });
-      return;
-    }
-
-    let user = await User.findOne({ email: payload.email.toLowerCase() });
+    let user = await User.findOne({ email: googleEmail.toLowerCase() });
     if (!user) {
       user = await User.create({
-        name: payload.name || payload.email.split('@')[0],
-        email: payload.email.toLowerCase(),
-        googleId: payload.sub,
+        name: googleName || googleEmail.split('@')[0],
+        email: googleEmail.toLowerCase(),
+        googleId: googleSub,
         termsAcceptedAt: new Date(),
       });
       await NotificationPreference.create({ userId: user._id });
     } else if (!user.googleId) {
-      user.googleId = payload.sub;
+      user.googleId = googleSub;
       await user.save();
     }
 

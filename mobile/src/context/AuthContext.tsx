@@ -31,6 +31,7 @@ interface AuthContextValue {
   skinProfile: SkinProfileInfo | null;
   loading: boolean;
   googleEnabled: boolean;
+  googleClientId: string | null;
   refreshSession: () => Promise<void>;
   signInWithToken: (token: string, user: UserInfo, profile: SkinProfileInfo | null) => Promise<void>;
   setSkinProfile: (profile: SkinProfileInfo | null) => void;
@@ -44,6 +45,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [skinProfile, setSkinProfile] = useState<SkinProfileInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState<string | null>(
+    process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || null
+  );
 
   const handleUnauthorized = useCallback(() => {
     setUser(null);
@@ -52,12 +56,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSession = useCallback(async () => {
     try {
-      const cfg = await apiRequest<{ googleEnabled: boolean }>('/auth/config', {
-        timeoutMs: 4000,
-      }).catch(() => ({
-        googleEnabled: false,
+      const cfg = await apiRequest<{ googleEnabled: boolean; googleClientId?: string | null }>(
+        '/auth/config',
+        { timeoutMs: 4000 }
+      ).catch(() => ({
+        googleEnabled: Boolean(process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID),
+        googleClientId: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || null,
       }));
       setGoogleEnabled(cfg.googleEnabled);
+      if (cfg.googleClientId) {
+        setGoogleClientId(cfg.googleClientId);
+      }
 
       const token = await getStoredToken();
       if (!token) {
@@ -112,6 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         skinProfile,
         loading,
         googleEnabled,
+        googleClientId,
         refreshSession,
         signInWithToken,
         setSkinProfile,
