@@ -1,0 +1,301 @@
+import { Ingredient } from '../models/Ingredient';
+import { Product } from '../models/Product';
+
+export const SEED_INGREDIENTS = [
+  {
+    slug: 'centella-asiatica',
+    name: 'Centella Asiatica',
+    koreanName: '병풀 (Cica / Tiger Grass)',
+    category: 'Soothing & Barrier',
+    benefits: ['Calms visible redness', 'Supports skin barrier recovery', 'Gentle hydration'],
+    suitableFor: ['Sensitive', 'Redness-prone', 'Acne-prone', 'Combination', 'Dry'],
+    cautions: ['Rare botanical sensitivity; patch test if allergic to Apiaceae plants'],
+    description:
+      'A cornerstone K-beauty botanical extract rich in madecassoside and asiaticoside, prized for soothing stressed, redness-prone skin.',
+    howToUse: 'Use in toners, serums, or creams AM and PM after cleansing.',
+    pairWellWith: ['Panthenol', 'Ceramides', 'Hyaluronic Acid', 'Niacinamide'],
+    avoidWith: [],
+    concentrationNote: 'Effective in extracts from 1% up to 100% Centella water.',
+  },
+  {
+    slug: 'niacinamide',
+    name: 'Niacinamide',
+    koreanName: '나이아신아마이드 (Vitamin B3)',
+    category: 'Brightening & Balance',
+    benefits: ['Balances visible sebum', 'Improves uneven tone', 'Supports barrier lipids', 'Refines pore appearance'],
+    suitableFor: ['Oily', 'Combination', 'Normal', 'Dullness', 'Blemish-prone'],
+    cautions: ['High concentrations (10%+) may cause temporary flushing on very sensitive skin'],
+    description:
+      'A versatile water-soluble form of Vitamin B3 that supports ceramide synthesis, balances T-zone shine, and promotes even luminosity.',
+    howToUse: 'Apply in essence, serum, or moisturizer AM or PM.',
+    pairWellWith: ['Hyaluronic Acid', 'Centella Asiatica', 'Zinc PCA', 'Ceramides'],
+    avoidWith: ['Pure L-Ascorbic Acid in the same layer if skin is easily flushed'],
+    concentrationNote: '2%–5% is the sweet spot for daily K-beauty formulas.',
+  },
+  {
+    slug: 'hyaluronic-acid',
+    name: 'Hyaluronic Acid',
+    koreanName: '히알루론산',
+    category: 'Hydration',
+    benefits: ['Binds water in the stratum corneum', 'Plumps fine dehydration lines', 'Lightweight non-greasy feel'],
+    suitableFor: ['All skin types', 'Dehydrated', 'Dry', 'Oily'],
+    cautions: ['Always seal with a moisturizer in dry climates to prevent transepidermal water loss'],
+    description:
+      'A humectant capable of holding many times its weight in water. Multi-molecular weights hydrate both surface and upper epidermal layers.',
+    howToUse: 'Apply to slightly damp skin after toning, then follow with moisturizer.',
+    pairWellWith: ['Ceramides', 'Panthenol', 'Niacinamide', 'Snail Mucin'],
+    avoidWith: [],
+    concentrationNote: '0.1%–2% multi-weight hyaluronic acid.',
+  },
+  {
+    slug: 'snail-mucin',
+    name: 'Snail Mucin',
+    koreanName: '달팽이 점액 여과물',
+    category: 'Repair & Hydration',
+    benefits: ['Deeply hydrates', 'Supports smooth skin texture', 'Helps soothe post-blemish marks'],
+    suitableFor: ['Dry', 'Combination', 'Normal', 'Dehydrated', 'Textured'],
+    cautions: ['Avoid if allergic to mollusks or dust mites'],
+    description:
+      'Snail secretion filtrate naturally contains glycoproteins, hyaluronic acid, and glycolic acid in gentle amounts for bouncy "glass skin" hydration.',
+    howToUse: 'Pat gently as an essence or serum step before moisturizer.',
+    pairWellWith: ['Hyaluronic Acid', 'Centella Asiatica', 'Niacinamide'],
+    avoidWith: [],
+    concentrationNote: 'Commonly formulated at 70%–96% filtrate.',
+  },
+  {
+    slug: 'ceramides',
+    name: 'Ceramides',
+    koreanName: '세라마이드',
+    category: 'Barrier Repair',
+    benefits: ['Reinforces moisture barrier', 'Reduces flakiness and tightness', 'Protects against environmental stress'],
+    suitableFor: ['Dry', 'Sensitive', 'Compromised barrier', 'All skin types'],
+    cautions: ['None; naturally skin-identical lipids'],
+    description:
+      'Skin-identical lipids (like Ceramide NP, AP, EOP) that act as the mortar between skin cells to lock in moisture and keep irritants out.',
+    howToUse: 'Use in moisturizers or milky toners, especially in the PM repair routine.',
+    pairWellWith: ['Cholesterol', 'Fatty Acids', 'Panthenol', 'Centella Asiatica'],
+    avoidWith: [],
+    concentrationNote: 'Best paired with cholesterol and fatty acids.',
+  },
+  {
+    slug: 'panthenol',
+    name: 'Panthenol',
+    koreanName: '판테놀 (Pro-Vitamin B5)',
+    category: 'Soothing & Hydration',
+    benefits: ['Attracts and retains moisture', 'Calms irritation', 'Softens rough patches'],
+    suitableFor: ['Sensitive', 'Dry', 'Redness-prone', 'Combination'],
+    cautions: ['Generally very well tolerated'],
+    description:
+      'Pro-Vitamin B5 converts to pantothenic acid in skin, acting as both a humectant and soothing emollient.',
+    howToUse: 'Ideal in barrier serums, soothing gels, and recovery creams AM/PM.',
+    pairWellWith: ['Centella Asiatica', 'Ceramides', 'Hyaluronic Acid'],
+    avoidWith: [],
+    concentrationNote: '1%–5% in soothing K-beauty formulas.',
+  },
+  {
+    slug: 'green-tea',
+    name: 'Green Tea',
+    koreanName: '녹차 (Camellia Sinensis)',
+    category: 'Antioxidant & Sebum Care',
+    benefits: ['Antioxidant protection', 'Helps balance excess oil', 'Cools and calms skin'],
+    suitableFor: ['Oily', 'Combination', 'Sensitive', 'Acne-prone'],
+    cautions: ['Patch test if sensitive to botanical extracts'],
+    description:
+      'Jeju green tea extract is rich in EGCG polyphenols that help calm redness, defend against oxidative stress, and keep T-zone shine balanced.',
+    howToUse: 'Use in refreshing toners, essences, or lightweight gel creams.',
+    pairWellWith: ['Centella Asiatica', 'Niacinamide', 'Hyaluronic Acid'],
+    avoidWith: [],
+    concentrationNote: 'Often used as green tea water base or 1%–5% extract.',
+  },
+  {
+    slug: 'vitamin-c',
+    name: 'Vitamin C',
+    koreanName: '비타민 C (Ascorbic Acid / Derivatives)',
+    category: 'Brightening & Antioxidant',
+    benefits: ['Boosts visible radiance', 'Helps fade dark spots', 'Supports collagen & UV defense'],
+    suitableFor: ['Dullness', 'Uneven tone', 'Normal', 'Combination'],
+    cautions: ['Pure L-Ascorbic Acid can sting sensitive or compromised barriers; start with gentle derivatives like SAP or Ethyl Ascorbic Acid'],
+    description:
+      'A classic brightening antioxidant that targets dullness and uneven tone. In K-beauty, gentler stabilized derivatives are often paired with Centella.',
+    howToUse: 'Apply in the AM routine before moisturizer and sunscreen.',
+    pairWellWith: ['Vitamin E', 'Ferulic Acid', 'Sunscreen'],
+    avoidWith: ['Strong exfoliating acids (AHA/BHA) or retinoids in the same routine step'],
+    concentrationNote: '5%–15% for gentle daily luminosity.',
+  },
+  {
+    slug: 'mugwort',
+    name: 'Mugwort',
+    koreanName: '쑥 (Artemisia)',
+    category: 'Soothing & Clarifying',
+    benefits: ['Soothes reactive skin', 'Calms blemish redness', 'Lightweight hydration'],
+    suitableFor: ['Sensitive', 'Redness-prone', 'Blemish-prone'],
+    cautions: ['Avoid if allergic to ragweed/Asteraceae family'],
+    description:
+      'A traditional Korean herbal extract known for calming hot, flushed, or blemish-prone skin.',
+    howToUse: 'Use as a calming essence or wash-off mask.',
+    pairWellWith: ['Centella Asiatica', 'Heartleaf', 'Panthenol'],
+    avoidWith: [],
+    concentrationNote: 'Often formulated as 100% mugwort essence or extract.',
+  },
+  {
+    slug: 'propolis',
+    name: 'Propolis',
+    koreanName: '프로폴리스',
+    category: 'Glow & Nourishment',
+    benefits: ['Imparts dewy honey-like glow', 'Supports skin recovery', 'Antioxidant care'],
+    suitableFor: ['Dry', 'Dullness', 'Normal', 'Combination'],
+    cautions: ['Avoid if allergic to bee products or pollen'],
+    description:
+      'Bee-derived resin packed with flavonoids that nourish dry or dull skin for a supple, luminous finish.',
+    howToUse: 'Layer as an ampoule or sleeping mask in PM or dry-weather AM.',
+    pairWellWith: ['Niacinamide', 'Hyaluronic Acid', 'Ceramides'],
+    avoidWith: [],
+    concentrationNote: 'Commonly 10%–80% propolis extract.',
+  },
+];
+
+export const SEED_PRODUCTS = [
+  {
+    slug: 'skin1004-madagascar-centella-ampoule',
+    name: 'Madagascar Centella Ampoule',
+    brand: 'SKIN1004',
+    category: 'Serum / Ampoule',
+    keyIngredients: ['Centella Asiatica'],
+    skinTypes: ['Sensitive', 'Combination', 'Oily', 'Dry'],
+    concerns: ['Redness', 'Sensitivity', 'Barrier care'],
+    description: 'Single-ingredient 100% Centella Asiatica extract ampoule to calm visible redness and hydrate lightly.',
+    howToUse: 'Apply 2–3 drops after toner and pat gently until absorbed.',
+    size: '55 ml',
+    priceVerified: false,
+    source: 'Manufacturer official product sheet (SKIN1004)',
+    verificationDate: '2026-12-01',
+  },
+  {
+    slug: 'cosrx-advanced-snail-96-mucin-power-essence',
+    name: 'Advanced Snail 96 Mucin Power Essence',
+    brand: 'COSRX',
+    category: 'Essence',
+    keyIngredients: ['Snail Mucin', 'Hyaluronic Acid', 'Panthenol'],
+    skinTypes: ['Dry', 'Combination', 'Normal', 'Dehydrated'],
+    concerns: ['Dehydration', 'Texture', 'Dullness'],
+    description: 'Lightweight essence with 96.3% snail secretion filtrate for bouncy hydration and smoother-looking texture.',
+    howToUse: 'After cleansing and toning, apply a small amount across the face and pat gently.',
+    size: '100 ml',
+    priceVerified: false,
+    source: 'Manufacturer official product sheet (COSRX)',
+    verificationDate: '2026-12-01',
+  },
+  {
+    slug: 'beauty-of-joseon-glow-serum',
+    name: 'Glow Serum: Propolis + Niacinamide',
+    brand: 'Beauty of Joseon',
+    category: 'Serum / Ampoule',
+    keyIngredients: ['Propolis', 'Niacinamide'],
+    skinTypes: ['Combination', 'Normal', 'Oily', 'Dull'],
+    concerns: ['Dullness', 'Pores', 'Uneven tone'],
+    description: 'Honey-textured serum combining 60% propolis extract and 2% niacinamide for balanced radiance.',
+    howToUse: 'Apply 2–3 drops to the face AM or PM before moisturizer.',
+    size: '30 ml',
+    priceVerified: false,
+    source: 'Manufacturer official product sheet (Beauty of Joseon)',
+    verificationDate: '2026-12-01',
+  },
+  {
+    slug: 'illiyoon-ceramide-ato-concentrate-cream',
+    name: 'Ceramide Ato Concentrate Cream',
+    brand: 'ILLIYOON',
+    category: 'Moisturizer',
+    keyIngredients: ['Ceramides'],
+    skinTypes: ['Dry', 'Sensitive', 'Normal'],
+    concerns: ['Dryness', 'Barrier care', 'Sensitivity'],
+    description: 'Fragrance-free barrier cream with encapsulated ceramide complexes for lasting comfort.',
+    howToUse: 'Smooth over face as the final PM step or before sunscreen in the AM.',
+    size: '200 ml',
+    priceVerified: false,
+    source: 'Manufacturer official product sheet (Amorepacific / ILLIYOON)',
+    verificationDate: '2026-12-01',
+  },
+  {
+    slug: 'isntree-green-tea-fresh-toner',
+    name: 'Green Tea Fresh Toner',
+    brand: 'Isntree',
+    category: 'Toner',
+    keyIngredients: ['Green Tea', 'Centella Asiatica', 'Hyaluronic Acid'],
+    skinTypes: ['Oily', 'Combination'],
+    concerns: ['Oiliness', 'T-zone shine', 'Pores'],
+    description: 'Refreshing Jeju green tea toner designed to balance excess sebum while keeping skin hydrated.',
+    howToUse: 'Pour onto hands or cotton pad and press gently into skin after cleansing.',
+    size: '200 ml',
+    priceVerified: false,
+    source: 'Manufacturer official product sheet (Isntree)',
+    verificationDate: '2026-12-01',
+  },
+  {
+    slug: 'round-lab-birch-juice-moisturizing-sunscreen',
+    name: 'Birch Juice Moisturizing Sunscreen SPF50+ PA++++',
+    brand: 'ROUND LAB',
+    category: 'Sunscreen',
+    keyIngredients: ['Hyaluronic Acid', 'Niacinamide'],
+    skinTypes: ['All skin types', 'Dry', 'Combination', 'Normal'],
+    concerns: ['UV protection', 'Dehydration'],
+    description: 'Essence-like daily chemical sunscreen with birch sap and hyaluronic acid, leaving zero white cast.',
+    howToUse: 'Apply generously as the final step of your AM routine 15 minutes before sun exposure.',
+    size: '50 ml',
+    priceVerified: false,
+    source: 'Manufacturer official product sheet (ROUND LAB)',
+    verificationDate: '2026-12-01',
+  },
+  {
+    slug: 'torriden-dive-in-low-molecule-hyaluronic-acid-serum',
+    name: 'DIVE-IN Low Molecule Hyaluronic Acid Serum',
+    brand: 'Torriden',
+    category: 'Serum / Ampoule',
+    keyIngredients: ['Hyaluronic Acid', 'Panthenol'],
+    skinTypes: ['All skin types', 'Dehydrated', 'Sensitive', 'Oily'],
+    concerns: ['Dehydration', 'Fine lines', 'Tightness'],
+    description: 'Fast-absorbing 5D multi-molecular hyaluronic acid serum with panthenol for deep hydration.',
+    howToUse: 'Apply 2–3 drops onto damp skin after toner.',
+    size: '50 ml',
+    priceVerified: false,
+    source: 'Manufacturer official product sheet (Torriden)',
+    verificationDate: '2026-12-01',
+  },
+  {
+    slug: 'im-from-mugwort-essence',
+    name: 'Mugwort Essence',
+    brand: "I'm From",
+    category: 'Essence',
+    keyIngredients: ['Mugwort'],
+    skinTypes: ['Sensitive', 'Redness-prone', 'Acne-prone'],
+    concerns: ['Redness', 'Sensitivity', 'Blemishes'],
+    description: 'Single-extract Ganghwa mugwort essence that cools and calms visibly irritated skin.',
+    howToUse: 'Pat gently onto cleansed skin or use as a 5-minute soothing toner mask.',
+    size: '160 ml',
+    priceVerified: false,
+    source: "Manufacturer official product sheet (I'm From)",
+    verificationDate: '2026-12-01',
+  },
+];
+
+export async function ensureSeeded(): Promise<void> {
+  for (const ing of SEED_INGREDIENTS) {
+    await Ingredient.updateOne({ slug: ing.slug }, { $setOnInsert: ing }, { upsert: true });
+  }
+  for (const prod of SEED_PRODUCTS) {
+    await Product.updateOne({ slug: prod.slug }, { $setOnInsert: prod }, { upsert: true });
+  }
+}
+
+if (require.main === module) {
+  import('../config/db')
+    .then(({ connectDatabase }) => connectDatabase())
+    .then(() => ensureSeeded())
+    .then(() => {
+      console.log('Seeded ingredients and products successfully.');
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error('Seed error:', err);
+      process.exit(1);
+    });
+}

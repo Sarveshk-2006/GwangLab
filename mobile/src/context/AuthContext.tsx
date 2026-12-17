@@ -1,0 +1,130 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  apiRequest,
+  clearStoredToken,
+  getStoredToken,
+  setStoredToken,
+} from '../api/client';
+
+export interface UserInfo {
+  id: string;
+  name: string;
+  email: string;
+  createdAt?: string;
+}
+
+export interface SkinProfileInfo {
+  _id?: string;
+  ageRange?: string;
+  skinType?: string;
+  concerns: string[];
+  sensitivities: string[];
+  currentRoutine?: string;
+  goals: string[];
+  budget?: string;
+  routineComplexity?: string;
+  onboardingCompleted: boolean;
+}
+
+interface AuthContextValue {
+  user: UserInfo | null;
+  skinProfile: SkinProfileInfo | null;
+  loading: boolean;
+  googleEnabled: boolean;
+  refreshSession: () => Promise<void>;
+  signInWithToken: (token: string, user: UserInfo, profile: SkinProfileInfo | null) => Promise<void>;
+  setSkinProfile: (profile: SkinProfileInfo | null) => void;
+  signOut: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<UserInfo | null>(null);
+  const [skinProfile, setSkinProfile] = useState<SkinProfileInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+
+  const handleUnauthorized = useCallback(() => {
+    setUser(null);
+    setSkinProfile(null);
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    try {
+      const cfg = await apiRequest<{ googleEnabled: boolean }>('/auth/config', {
+        timeoutMs: 4000,
+      }).catch(() => ({
+        googleEnabled: false,
+      }));
+      setGoogleEnabled(cfg.googleEnabled);
+
+      const token = await getStoredToken();
+      if (!token) {
+        setUser(null);
+        setSkinProfile(null);
+        return;
+      }
+
+      const data = await apiRequest<{
+        user: UserInfo;
+        skinProfile: SkinProfileInfo | null;
+      }>('/auth/me', { timeoutMs: 5000 }, handleUnauthorized);
+
+      setUser(data.user);
+      setSkinProfile(data.skinProfile);
+    } catch {
+      setUser(null);
+      setSkinProfile(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [handleUnauthorized]);
+
+  useEffect(() => {
+    refreshSession();
+  }, [refreshSession]);
+
+  const signInWithToken = useCallback(
+    async (token: string, nextUser: UserInfo, nextProfile: SkinProfileInfo | null) => {
+      await setStoredToken(token);
+      setUser(nextUser);
+      setSkinProfile(nextProfile);
+    },
+    []
+  );
+
+  const signOut = useCallback(async () => {
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore network error during logout
+    }
+    await clearStoredToken();
+    setUser(null);
+    setSkinProfile(null);
+  }, []);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        skinProfile,
+        loading,
+        googleEnabled,
+        refreshSession,
+        signInWithToken,
+        setSkinProfile,
+        signOut,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

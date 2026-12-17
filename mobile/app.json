@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "GwangLab",
+    "slug": "gwanglab",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "gwanglab",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#FFF9F5",
+      "resizeMode": "contain"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.gwanglab.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "GwangLab uses the camera to capture facial photos for cosmetic skin analysis.",
+        "NSPhotoLibraryUsageDescription": "GwangLab accesses your photo library so you can upload a facial photo for cosmetic skin analysis."
+      }
+    },
+    "android": {
+      "package": "com.gwanglab.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#FFF9F5"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow GwangLab to access your camera for facial skin analysis."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow GwangLab to access your photos to upload a facial image for analysis."
+        }
+      ],
+      "expo-notifications",
+      "expo-asset"
+    ]
+  }
+}

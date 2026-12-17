@@ -1,0 +1,309 @@
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { Router } from 'express';
+import { z } from 'zod';
+import { env } from '../config/env';
+import { AuthRequest, requireAuth, signAuthToken } from '../middleware/auth';
+import { authLimiter } from '../middleware/rateLimiter';
+import { ConsentRecord } from '../models/ConsentRecord';
+import { NotificationPreference } from '../models/NotificationPreference';
+import { ResetToken } from '../models/ResetToken';
+import { SkinProfile } from '../models/SkinProfile';
+import { User } from '../models/User';
+import { sendPasswordResetEmail } from '../services/emailService';
+
+const router = Router();
+
+const registerSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+  email: z.string().trim().email('Please enter a valid email address').toLowerCase(),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  termsAccepted: z.literal(true, {
+    errorMap: () => ({ message: 'You must accept the Terms and Privacy Policy' }),
+  }),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address').toLowerCase(),
+  password: z.string().min(1, 'Password is required'),
+});
+
+const forgotSchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address').toLowerCase(),
+});
+
+const resetSchema = z.object({
+  email: z.string().trim().email().toLowerCase(),
+  token: z.string().trim().min(6),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
+});
+
+router.get('/config', (_req, res) => {
+  res.json({
+    googleEnabled: Boolean(env.googleClientId),
+  });
+});
+
+router.post('/register', authLimiter, async (req, res, next) => {
+  try {
+    const data = registerSchema.parse(req.body);
+    const existing = await User.findOne({ email: data.email });
+    if (existing) {
+      res.status(409).json({ error: 'An account with this email already exists' });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(data.password, 12);
+    const user = await User.create({
+      name: data.name,
+      email: data.email,
+      passwordHash,
+      termsAcceptedAt: new Date(),
+    });
+
+    await Promise.all([
+      ConsentRecord.create({
+        userId: user._id,
+        consentType: 'terms',
+        granted: true,
+        version: '1.0',
+      }),
+      NotificationPreference.create({ userId: user._id }),
+    ]);
+
+    const token = signAuthToken(user.id);
+    res.status(201).json({
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        createdAt: user.createdAt,
+      },
+      skinProfile: null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/login', authLimiter, async (req, res, next) => {
+  try {
+    const data = loginSchema.parse(req.body);
+    const user = await User.findOne({ email: data.email });
+    if (!user || !user.passwordHash) {
+      res.status(401).json({ error: 'Invalid email or password' });
+      return;
+    }
+
+    const valid = await bcrypt.compare(data.password, user.passwordHash);
+    if (!valid) {
+      res.status(401).json({ error: 'Invalid email or password' });
+      return;
+    }
+
+    const skinProfile = await SkinProfile.findOne({ userId: user._id }).lean();
+    const token = signAuthToken(user.id);
+
+    res.json({
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        createdAt: user.createdAt,
+      },
+      skinProfile,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/google', authLimiter, async (req, res, next) => {
+  try {
+    if (!env.googleClientId) {
+      res.status(501).json({ error: 'Google sign-in is not configured on this server' });
+      return;
+    }
+
+    const { idToken } = z.object({ idToken: z.string().min(10) }).parse(req.body);
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+    );
+    if (!verifyRes.ok) {
+      res.status(401).json({ error: 'Invalid Google sign-in token' });
+      return;
+    }
+
+    const payload = (await verifyRes.json()) as {
+      aud?: string;
+      sub?: string;
+      email?: string;
+      name?: string;
+      email_verified?: string;
+    };
+
+    if (payload.aud !== env.googleClientId || !payload.email || !payload.sub) {
+      res.status(401).json({ error: 'Google token audience mismatch' });
+      return;
+    }
+
+    let user = await User.findOne({ email: payload.email.toLowerCase() });
+    if (!user) {
+      user = await User.create({
+        name: payload.name || payload.email.split('@')[0],
+        email: payload.email.toLowerCase(),
+        googleId: payload.sub,
+        termsAcceptedAt: new Date(),
+      });
+      await NotificationPreference.create({ userId: user._id });
+    } else if (!user.googleId) {
+      user.googleId = payload.sub;
+      await user.save();
+    }
+
+    const skinProfile = await SkinProfile.findOne({ userId: user._id }).lean();
+    const token = signAuthToken(user.id);
+    res.json({
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        createdAt: user.createdAt,
+      },
+      skinProfile,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/logout', requireAuth, (_req, res) => {
+  res.json({ message: 'Logged out successfully' });
+});
+
+router.post('/forgot-password', authLimiter, async (req, res, next) => {
+  try {
+    const { email } = forgotSchema.parse(req.body);
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      res.json({
+        message: 'If an account exists for that email, a reset code has been sent.',
+      });
+      return;
+    }
+
+    const rawToken = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    await ResetToken.deleteMany({ userId: user._id, usedAt: { $exists: false } });
+    await ResetToken.create({
+      userId: user._id,
+      tokenHash,
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+    });
+
+    const result = await sendPasswordResetEmail(user.email, rawToken);
+    res.json({
+      message: 'If an account exists for that email, a reset code has been sent.',
+      ...(result.devToken ? { devResetCode: result.devToken } : {}),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/reset-password', authLimiter, async (req, res, next) => {
+  try {
+    const { email, token, newPassword } = resetSchema.parse(req.body);
+    const user = await User.findOne({ email });
+    if (!user) {
+      res.status(400).json({ error: 'Invalid or expired reset code' });
+      return;
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(token.trim().toUpperCase()).digest('hex');
+    const resetDoc = await ResetToken.findOne({
+      userId: user._id,
+      tokenHash,
+      usedAt: { $exists: false },
+      expiresAt: { $gt: new Date() },
+    });
+
+    if (!resetDoc) {
+      res.status(400).json({ error: 'Reset code is invalid or has expired' });
+      return;
+    }
+
+    user.passwordHash = await bcrypt.hash(newPassword, 12);
+    await user.save();
+
+    resetDoc.usedAt = new Date();
+    await resetDoc.save();
+
+    res.json({ message: 'Password has been reset successfully. Please log in.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/change-password', requireAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
+    const user = await User.findById(req.userId);
+    if (!user || !user.passwordHash) {
+      res.status(400).json({ error: 'Password change is not available for this account' });
+      return;
+    }
+
+    const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!valid) {
+      res.status(401).json({ error: 'Current password is incorrect' });
+      return;
+    }
+
+    user.passwordHash = await bcrypt.hash(newPassword, 12);
+    await user.save();
+    res.json({ message: 'Password updated successfully' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/me', requireAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const [user, skinProfile, consents] = await Promise.all([
+      User.findById(req.userId).select('-passwordHash').lean(),
+      SkinProfile.findOne({ userId: req.userId }).lean(),
+      ConsentRecord.find({ userId: req.userId }).sort({ createdAt: -1 }).lean(),
+    ]);
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    res.json({
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        createdAt: user.createdAt,
+      },
+      skinProfile,
+      consents,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
