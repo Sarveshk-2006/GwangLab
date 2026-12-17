@@ -1,7 +1,10 @@
 export const COLORS = {
   background: '#FFF9F5',
+  ivory: '#FFFDFB',
   surface: '#FFFFFF',
   blush: '#F5DCE3',
+  blushSoft: '#FCEEF2',
+  peach: '#FBE8DF',
   accent: '#C47791',
   deepAccent: '#A85D79',
   beige: '#EDE1D5',
@@ -19,8 +22,10 @@ export const COLORS = {
 } as const;
 
 export const FONTS = {
-  heading: 'PlayfairDisplay_700Bold',
-  headingSemi: 'PlayfairDisplay_600SemiBold',
+  heading: 'Poppins_700Bold',
+  headingSemi: 'Poppins_600SemiBold',
+  headingMedium: 'Poppins_500Medium',
+  editorial: 'PlayfairDisplay_700Bold',
   body: 'Inter_400Regular',
   bodyMedium: 'Inter_500Medium',
   bodySemi: 'Inter_600SemiBold',

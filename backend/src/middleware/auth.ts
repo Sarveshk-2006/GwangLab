@@ -42,3 +42,23 @@ export async function requireAuth(
     res.status(401).json({ error: 'Session expired. Please log in again.' });
   }
 }
+
+export async function optionalAuth(
+  req: AuthRequest,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice('Bearer '.length).trim();
+    try {
+      const payload = jwt.verify(token, env.jwtSecret) as { sub?: string };
+      if (payload.sub) {
+        req.userId = payload.sub;
+      }
+    } catch {
+      // ignore invalid/expired token for optional auth
+    }
+  }
+  next();
+}

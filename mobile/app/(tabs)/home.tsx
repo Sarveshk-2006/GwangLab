@@ -102,9 +102,16 @@ export default function HomeScreen() {
         />
       }
     >
-      <View style={styles.header}>
-        <Text style={styles.dateText}>{todayStr}</Text>
-        <Text style={styles.greeting}>Annyeong, {user?.name || 'Friend'}</Text>
+      <View style={styles.headerRow}>
+        <View style={styles.header}>
+          <Text style={styles.dateText}>{todayStr}</Text>
+          <Text style={styles.greeting}>Annyeong, {user?.name || 'Friend'}</Text>
+        </View>
+        <SecondaryButton
+          title="Showcase"
+          onPress={() => router.push('/welcome')}
+          style={{ paddingVertical: 8, paddingHorizontal: 14, minHeight: 36 }}
+        />
       </View>
 
       {loading ? (
@@ -232,7 +239,8 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: SPACING.lg, paddingBottom: 96, gap: 14 },
-  header: { gap: 2 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  header: { gap: 2, flex: 1 },
   dateText: { fontFamily: FONTS.bodyMedium, fontSize: 12, color: COLORS.textSecondary },
   greeting: { fontFamily: FONTS.heading, fontSize: 26, color: COLORS.textPrimary },
   heroCard: { backgroundColor: COLORS.blush, borderColor: '#E8C5CF', gap: 12 },

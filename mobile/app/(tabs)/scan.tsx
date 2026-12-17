@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -16,6 +16,7 @@ import {
 import Svg, { Ellipse, Line } from 'react-native-svg';
 import { apiRequest } from '../../src/api/client';
 import { Card, PrimaryButton, SecondaryButton } from '../../src/components/UI';
+import { useAuth } from '../../src/context/AuthContext';
 import { analyzeJpegBase64, SkinAnalysisOutput } from '../../src/engine/skinAnalysis';
 import { COLORS, FONTS, RADII, SPACING } from '../../src/theme/tokens';
 
@@ -23,6 +24,7 @@ type Stage = 'instructions' | 'camera' | 'review' | 'processing';
 
 export default function ScanScreen() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -35,6 +37,18 @@ export default function ScanScreen() {
   const [analysisPreview, setAnalysisPreview] = useState<SkinAnalysisOutput | null>(null);
   const [pipelineStep, setPipelineStep] = useState('Preparing...');
   const [error, setError] = useState('');
+
+  if (authLoading) {
+    return (
+      <View style={styles.processingWrap}>
+        <ActivityIndicator size="large" color={COLORS.deepAccent} />
+      </View>
+    );
+  }
+
+  if (!user) {
+    return <Redirect href="/auth/login?redirect=/(tabs)/scan" />;
+  }
 
   async function prepareAndValidateImage(uri: string, source: 'camera' | 'upload') {
     setError('');

@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   Alert,
@@ -18,6 +18,7 @@ import { COLORS, FONTS, RADII, SPACING } from '../../src/theme/tokens';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { signInWithToken, googleEnabled } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -49,7 +50,9 @@ export default function LoginScreen() {
       });
 
       await signInWithToken(res.token, res.user, res.skinProfile);
-      if (!res.skinProfile || !res.skinProfile.onboardingCompleted) {
+      if (redirect && redirect.startsWith('/')) {
+        router.replace(redirect as '/(tabs)/scan');
+      } else if (!res.skinProfile || !res.skinProfile.onboardingCompleted) {
         router.replace('/onboarding');
       } else {
         router.replace('/(tabs)/home');
@@ -188,7 +191,16 @@ export default function LoginScreen() {
               <Text style={styles.linkText}>Forgot password?</Text>
             </Pressable>
 
-            <Pressable onPress={() => router.replace('/auth/register')} style={styles.linkBtn}>
+            <Pressable
+              onPress={() =>
+                router.replace(
+                  redirect
+                    ? `/auth/register?redirect=${encodeURIComponent(redirect)}`
+                    : '/auth/register'
+                )
+              }
+              style={styles.linkBtn}
+            >
               <Text style={styles.linkText}>New to GwangLab? Create an account</Text>
             </Pressable>
           </>

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -18,6 +18,7 @@ import { COLORS, FONTS, RADII, SPACING } from '../../src/theme/tokens';
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { signInWithToken } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -62,7 +63,11 @@ export default function RegisterScreen() {
       });
 
       await signInWithToken(res.token, res.user, res.skinProfile);
-      router.replace('/onboarding');
+      if (redirect && redirect.startsWith('/')) {
+        router.replace(redirect as '/(tabs)/scan');
+      } else {
+        router.replace('/onboarding');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed');
     } finally {
@@ -142,7 +147,16 @@ export default function RegisterScreen() {
 
         <PrimaryButton title="Create Account" onPress={handleRegister} loading={loading} />
 
-        <Pressable onPress={() => router.replace('/auth/login')} style={styles.linkBtn}>
+        <Pressable
+          onPress={() =>
+            router.replace(
+              redirect
+                ? `/auth/login?redirect=${encodeURIComponent(redirect)}`
+                : '/auth/login'
+            )
+          }
+          style={styles.linkBtn}
+        >
           <Text style={styles.linkText}>Already have an account? Log In</Text>
         </Pressable>
       </ScrollView>

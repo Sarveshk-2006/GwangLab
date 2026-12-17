@@ -1,10 +1,9 @@
 import { Router } from 'express';
-import { AuthRequest, requireAuth } from '../middleware/auth';
+import { AuthRequest, optionalAuth, requireAuth } from '../middleware/auth';
 import { Product } from '../models/Product';
 import { Wishlist } from '../models/Wishlist';
 
 const router = Router();
-router.use(requireAuth);
 
 function sanitizeProduct(p: Record<string, unknown>, isWishlisted: boolean) {
   const priceVerified = Boolean(p.priceVerified);
@@ -17,7 +16,7 @@ function sanitizeProduct(p: Record<string, unknown>, isWishlisted: boolean) {
   };
 }
 
-router.get('/', async (req: AuthRequest, res, next) => {
+router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
     const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
@@ -36,7 +35,7 @@ router.get('/', async (req: AuthRequest, res, next) => {
 
     const [products, wishlist] = await Promise.all([
       Product.find(filter).sort({ brand: 1, name: 1 }).lean(),
-      Wishlist.find({ userId: req.userId }).lean(),
+      req.userId ? Wishlist.find({ userId: req.userId }).lean() : Promise.resolve([]),
     ]);
 
     const wishSet = new Set(wishlist.map((w) => String(w.productId)));
@@ -51,7 +50,7 @@ router.get('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.get('/wishlist', async (req: AuthRequest, res, next) => {
+router.get('/wishlist', requireAuth, async (req: AuthRequest, res, next) => {
   try {
     const items = await Wishlist.find({ userId: req.userId }).populate('productId').lean();
     const products = items
@@ -63,7 +62,7 @@ router.get('/wishlist', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.post('/wishlist/:productId', async (req: AuthRequest, res, next) => {
+router.post('/wishlist/:productId', requireAuth, async (req: AuthRequest, res, next) => {
   try {
     const product = await Product.findById(req.params.productId);
     if (!product) {
@@ -82,7 +81,7 @@ router.post('/wishlist/:productId', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.delete('/wishlist/:productId', async (req: AuthRequest, res, next) => {
+router.delete('/wishlist/:productId', requireAuth, async (req: AuthRequest, res, next) => {
   try {
     await Wishlist.deleteOne({ userId: req.userId, productId: req.params.productId });
     res.json({ isWishlisted: false, productId: req.params.productId });
@@ -91,11 +90,13 @@ router.delete('/wishlist/:productId', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.get('/:id', async (req: AuthRequest, res, next) => {
+router.get('/:id', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
     const [product, wish] = await Promise.all([
       Product.findById(req.params.id).lean(),
-      Wishlist.exists({ userId: req.userId, productId: req.params.id }),
+      req.userId
+        ? Wishlist.exists({ userId: req.userId, productId: req.params.id })
+        : Promise.resolve(null),
     ]);
     if (!product) {
       res.status(404).json({ error: 'Product not found' });
