@@ -17,10 +17,12 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Image, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '../src/context/AuthContext';
 import { COLORS } from '../src/theme/tokens';
+
+const LOGO_SOURCE = require('../assets/images/gwanglab-logo.png');
 
 export default function RootLayout() {
   const [fontsLoaded, fontsError] = useFonts({
@@ -43,8 +45,14 @@ export default function RootLayout() {
           backgroundColor: COLORS.background,
           alignItems: 'center',
           justifyContent: 'center',
+          gap: 14,
         }}
       >
+        <Image
+          source={LOGO_SOURCE}
+          resizeMode="contain"
+          style={{ width: 64, height: 64, borderRadius: 32 }}
+        />
         <ActivityIndicator size="large" color={COLORS.deepAccent} />
       </View>
     );

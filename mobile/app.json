@@ -4,16 +4,19 @@
     "slug": "gwanglab",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/images/gwanglab-logo.png",
     "scheme": "gwanglab",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
+      "image": "./assets/images/gwanglab-logo.png",
       "backgroundColor": "#FFF9F5",
       "resizeMode": "contain"
     },
     "web": {
       "bundler": "metro",
-      "output": "single"
+      "output": "single",
+      "favicon": "./assets/images/gwanglab-logo.png"
     },
     "ios": {
       "supportsTablet": false,
@@ -26,6 +29,7 @@
     "android": {
       "package": "com.gwanglab.app",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/images/gwanglab-logo.png",
         "backgroundColor": "#FFF9F5"
       },
       "permissions": [

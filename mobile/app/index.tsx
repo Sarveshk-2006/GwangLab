@@ -1,8 +1,9 @@
 import { Redirect } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { GwangLabLogo } from '../src/components/homepage/GwangLabLogo';
 import { useAuth } from '../src/context/AuthContext';
-import { COLORS, FONTS } from '../src/theme/tokens';
+import { COLORS } from '../src/theme/tokens';
 
 export default function IndexScreen() {
   const { user, skinProfile, loading } = useAuth();
@@ -15,18 +16,10 @@ export default function IndexScreen() {
           backgroundColor: COLORS.background,
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 12,
+          gap: 14,
         }}
       >
-        <Text
-          style={{
-            fontFamily: FONTS.heading,
-            fontSize: 32,
-            color: COLORS.deepAccent,
-          }}
-        >
-          GwangLab
-        </Text>
+        <GwangLabLogo width={48} height={48} />
         <ActivityIndicator size="small" color={COLORS.deepAccent} />
       </View>
     );

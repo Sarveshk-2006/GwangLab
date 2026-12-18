@@ -1,29 +1,70 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, ImageStyle, Platform, StyleSheet, Text, View } from 'react-native';
 import { COLORS, FONTS } from '../../theme/tokens';
+
+const LOGO_SOURCE = require('../../../assets/images/gwanglab-logo.png');
+
+export interface GwangLabLogoProps {
+  showTagline?: boolean;
+  compact?: boolean;
+  showText?: boolean;
+  width?: number;
+  height?: number;
+}
 
 export function GwangLabLogo({
   showTagline = false,
   compact = false,
-}: {
-  showTagline?: boolean;
-  compact?: boolean;
-}) {
+  showText = true,
+  width,
+  height,
+}: GwangLabLogoProps) {
+  const defaultSize = compact ? 30 : 38;
+  const imgWidth = width ?? defaultSize;
+  const imgHeight = height ?? defaultSize;
+
   return (
-    <View style={styles.wrap}>
-      <Text style={[styles.brand, compact && styles.brandCompact]}>GwangLab</Text>
-      {showTagline && (
-        <Text style={styles.tagline} numberOfLines={1}>
-          Korean Skin Analysis &amp; Personalized Routine
-        </Text>
+    <View style={styles.row}>
+      <Image
+        source={LOGO_SOURCE}
+        resizeMode="contain"
+        accessibilityLabel="GwangLab Logo"
+        style={[
+          styles.symbol,
+          { width: imgWidth, height: imgHeight, borderRadius: Math.min(imgWidth, imgHeight) / 2 },
+          Platform.OS === 'web'
+            ? ({ mixBlendMode: 'multiply' } as unknown as ImageStyle)
+            : undefined,
+        ]}
+      />
+      {showText && (
+        <View style={styles.textWrap}>
+          <Text style={[styles.brand, compact && styles.brandCompact]} numberOfLines={1}>
+            GwangLab
+          </Text>
+          {showTagline && (
+            <Text style={styles.tagline} numberOfLines={1}>
+              Korean Skin Analysis &amp; Personalized Routine
+            </Text>
+          )}
+        </View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  symbol: {
+    flexShrink: 0,
+  },
+  textWrap: {
     justifyContent: 'center',
+    flexShrink: 1,
   },
   brand: {
     fontFamily: FONTS.headingSemi,
