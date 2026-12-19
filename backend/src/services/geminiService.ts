@@ -1,9 +1,16 @@
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { env } from '../config/env';
+import { getEnv } from '../config/env';
 
-const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+let aiClient: GoogleGenAI | null = null;
 const GEMINI_MODEL = 'gemini-2.5-flash';
+
+function getAiClient(): GoogleGenAI {
+  if (!aiClient) {
+    aiClient = new GoogleGenAI({ apiKey: getEnv().geminiApiKey });
+  }
+  return aiClient;
+}
 
 export const routineStepSchema = z.object({
   order: z.number().int().min(1).max(10),
@@ -148,7 +155,7 @@ ${userMessage}
 Respond concisely in helpful, structured markdown.`;
 
   const response = await withRetry(() =>
-    ai.models.generateContent({
+    getAiClient().models.generateContent({
       model: GEMINI_MODEL,
       contents: prompt,
     })
@@ -242,7 +249,7 @@ User Context:
 ${formatContextBlock(ctx)}`;
 
   const response = await withRetry(() =>
-    ai.models.generateContent({
+    getAiClient().models.generateContent({
       model: GEMINI_MODEL,
       contents: prompt,
       config: {
@@ -281,7 +288,7 @@ ${formatContextBlock(ctx)}
 Keep it under 160 words, clear, practical, and non-medical.`;
 
   const response = await withRetry(() =>
-    ai.models.generateContent({
+    getAiClient().models.generateContent({
       model: GEMINI_MODEL,
       contents: prompt,
     })

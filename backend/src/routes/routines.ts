@@ -2,10 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { AuthRequest, requireAuth } from '../middleware/auth';
 import { aiLimiter } from '../middleware/rateLimiter';
+import { RoutineLog } from '../models/RoutineLog';
 import { SkinProfile } from '../models/SkinProfile';
 import { SkinRoutine } from '../models/SkinRoutine';
+import { SkinScan } from '../models/SkinScan';
 import { buildUserSkincareContext } from '../services/contextService';
 import { generateStructuredRoutines } from '../services/geminiService';
+import { assertValidObjectId, validateObjectIdParam } from '../utils/validation';
 
 const router = Router();
 router.use(requireAuth);
@@ -61,15 +64,24 @@ router.get('/', async (req: AuthRequest, res, next) => {
 
 router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
   try {
-    const ctx = await buildUserSkincareContext(req.userId!);
-    const generated = await generateStructuredRoutines(ctx);
-
     const { scanId, save = true } = z
       .object({
         scanId: z.string().optional(),
         save: z.boolean().default(true),
       })
       .parse(req.body || {});
+
+    if (scanId !== undefined) {
+      assertValidObjectId(scanId, 'scanId');
+      const ownsScan = await SkinScan.exists({ _id: scanId, userId: req.userId });
+      if (!ownsScan) {
+        res.status(404).json({ error: 'Scan not found' });
+        return;
+      }
+    }
+
+    const ctx = await buildUserSkincareContext(req.userId!);
+    const generated = await generateStructuredRoutines(ctx);
 
     if (!save) {
       res.json({ generated });
@@ -142,9 +154,15 @@ router.post('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.put('/:id', async (req: AuthRequest, res, next) => {
+router.put('/:id', validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const data = updateRoutineSchema.parse(req.body);
+    const existing = await SkinRoutine.findOne({ _id: req.params.id, userId: req.userId });
+    if (!existing) {
+      res.status(404).json({ error: 'Routine not found' });
+      return;
+    }
+
     const profile = await SkinProfile.findOne({ userId: req.userId }).lean();
     const conflict = checkStepSensitivities(data.steps, profile?.sensitivities || []);
     if (conflict) {
@@ -152,16 +170,23 @@ router.put('/:id', async (req: AuthRequest, res, next) => {
       return;
     }
 
+    if (data.isActive === true) {
+      await SkinRoutine.updateMany(
+        {
+          userId: req.userId,
+          period: existing.period,
+          _id: { $ne: existing._id },
+          isActive: true,
+        },
+        { $set: { isActive: false } }
+      );
+    }
+
     const routine = await SkinRoutine.findOneAndUpdate(
-      { _id: req.params.id, userId: req.userId },
+      { _id: existing._id, userId: req.userId },
       { $set: data },
       { new: true }
     );
-
-    if (!routine) {
-      res.status(404).json({ error: 'Routine not found' });
-      return;
-    }
 
     res.json({ routine });
   } catch (err) {
@@ -169,7 +194,7 @@ router.put('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.delete('/:id', async (req: AuthRequest, res, next) => {
+router.delete('/:id', validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const deleted = await SkinRoutine.findOneAndDelete({
       _id: req.params.id,
@@ -179,6 +204,7 @@ router.delete('/:id', async (req: AuthRequest, res, next) => {
       res.status(404).json({ error: 'Routine not found' });
       return;
     }
+    await RoutineLog.deleteMany({ userId: req.userId, routineId: deleted._id });
     res.json({ message: 'Routine deleted' });
   } catch (err) {
     next(err);

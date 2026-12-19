@@ -3,19 +3,23 @@ import { z } from 'zod';
 import { AuthRequest, requireAuth } from '../middleware/auth';
 import { RoutineLog } from '../models/RoutineLog';
 import { SkinRoutine } from '../models/SkinRoutine';
+import { assertValidObjectId, resolveDateKey, toUtcDateKey } from '../utils/validation';
 
 const router = Router();
 router.use(requireAuth);
 
 const toggleStepSchema = z.object({
   routineId: z.string(),
-  dateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dateKey: z.string().optional(),
   stepOrder: z.number().int().min(1),
 });
 
 router.post('/', async (req: AuthRequest, res, next) => {
   try {
     const { routineId, dateKey, stepOrder } = toggleStepSchema.parse(req.body);
+    assertValidObjectId(routineId, 'routineId');
+    const safeDateKey = resolveDateKey(dateKey);
+
     const routine = await SkinRoutine.findOne({ _id: routineId, userId: req.userId }).lean();
     if (!routine) {
       res.status(404).json({ error: 'Routine not found' });
@@ -23,7 +27,11 @@ router.post('/', async (req: AuthRequest, res, next) => {
     }
 
     const totalSteps = routine.steps.length;
-    let log = await RoutineLog.findOne({ userId: req.userId, routineId, dateKey });
+    let log = await RoutineLog.findOne({
+      userId: req.userId,
+      routineId,
+      dateKey: safeDateKey,
+    });
 
     if (!log) {
       const completedSteps = [stepOrder];
@@ -31,7 +39,7 @@ router.post('/', async (req: AuthRequest, res, next) => {
         userId: req.userId,
         routineId,
         period: routine.period,
-        dateKey,
+        dateKey: safeDateKey,
         completedSteps,
         totalSteps,
         completedAll: completedSteps.length >= totalSteps,
@@ -54,7 +62,20 @@ router.post('/', async (req: AuthRequest, res, next) => {
 router.post('/undo', async (req: AuthRequest, res, next) => {
   try {
     const { routineId, dateKey, stepOrder } = toggleStepSchema.parse(req.body);
-    const log = await RoutineLog.findOne({ userId: req.userId, routineId, dateKey });
+    assertValidObjectId(routineId, 'routineId');
+    const safeDateKey = resolveDateKey(dateKey);
+
+    const ownsRoutine = await SkinRoutine.exists({ _id: routineId, userId: req.userId });
+    if (!ownsRoutine) {
+      res.status(404).json({ error: 'Routine not found' });
+      return;
+    }
+
+    const log = await RoutineLog.findOne({
+      userId: req.userId,
+      routineId,
+      dateKey: safeDateKey,
+    });
     if (!log) {
       res.status(404).json({ error: 'Routine log not found' });
       return;
@@ -86,6 +107,12 @@ router.get('/', async (req: AuthRequest, res, next) => {
 
 router.get('/progress', async (req: AuthRequest, res, next) => {
   try {
+    const anchorKey = resolveDateKey(
+      typeof req.query.todayDateKey === 'string' ? req.query.todayDateKey : undefined
+    );
+    const [ay, am, ad] = anchorKey.split('-').map(Number);
+    const anchorUtc = new Date(Date.UTC(ay, am - 1, ad));
+
     const logs = await RoutineLog.find({ userId: req.userId }).sort({ dateKey: -1 }).lean();
 
     const byDate = new Map<string, { amDone: boolean; pmDone: boolean; completedCount: number; totalCount: number }>();
@@ -105,11 +132,10 @@ router.get('/progress', async (req: AuthRequest, res, next) => {
 
     // Calculate current streak of days with at least one completed routine
     let streak = 0;
-    const today = new Date();
     for (let i = 0; i < 365; i++) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const key = d.toISOString().slice(0, 10);
+      const d = new Date(anchorUtc);
+      d.setUTCDate(anchorUtc.getUTCDate() - i);
+      const key = toUtcDateKey(d);
       const entry = byDate.get(key);
       if (entry && (entry.amDone || entry.pmDone)) {
         streak++;
@@ -121,9 +147,9 @@ router.get('/progress', async (req: AuthRequest, res, next) => {
     // Last 7 days summary for Home weekly chart
     const weekly: Array<{ dateKey: string; completionRate: number; amDone: boolean; pmDone: boolean }> = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const key = d.toISOString().slice(0, 10);
+      const d = new Date(anchorUtc);
+      d.setUTCDate(anchorUtc.getUTCDate() - i);
+      const key = toUtcDateKey(d);
       const entry = byDate.get(key);
       weekly.push({
         dateKey: key,

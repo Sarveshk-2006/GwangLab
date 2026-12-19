@@ -5,6 +5,7 @@ export interface IUser extends Document {
   email: string;
   passwordHash?: string;
   googleId?: string;
+  tokenVersion: number;
   termsAcceptedAt: Date;
   favoriteIngredients: mongoose.Types.ObjectId[];
   createdAt: Date;
@@ -17,6 +18,7 @@ const userSchema = new Schema<IUser>(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String },
     googleId: { type: String, sparse: true },
+    tokenVersion: { type: Number, default: 0 },
     termsAcceptedAt: { type: Date, required: true, default: Date.now },
     favoriteIngredients: [{ type: Schema.Types.ObjectId, ref: 'Ingredient' }],
   },

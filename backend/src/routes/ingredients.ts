@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { AuthRequest, requireAuth } from '../middleware/auth';
 import { Ingredient } from '../models/Ingredient';
 import { User } from '../models/User';
+import { escapeRegex, validateObjectIdParam } from '../utils/validation';
 
 const router = Router();
 router.use(requireAuth);
@@ -15,17 +16,18 @@ router.get('/', async (req: AuthRequest, res, next) => {
 
     const filter: Record<string, unknown> = {};
     if (search) {
+      const safeSearch = escapeRegex(search);
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { koreanName: { $regex: search, $options: 'i' } },
-        { benefits: { $regex: search, $options: 'i' } },
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { koreanName: { $regex: safeSearch, $options: 'i' } },
+        { benefits: { $regex: safeSearch, $options: 'i' } },
       ];
     }
     if (category) {
-      filter.category = { $regex: category, $options: 'i' };
+      filter.category = { $regex: escapeRegex(category), $options: 'i' };
     }
     if (suitableFor) {
-      filter.suitableFor = { $regex: suitableFor, $options: 'i' };
+      filter.suitableFor = { $regex: escapeRegex(suitableFor), $options: 'i' };
     }
 
     const [ingredients, user] = await Promise.all([
@@ -55,7 +57,7 @@ router.get('/favorites', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.post('/:id/favorite', async (req: AuthRequest, res, next) => {
+router.post('/:id/favorite', validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const ingredient = await Ingredient.findById(req.params.id);
     if (!ingredient) {
@@ -86,7 +88,7 @@ router.post('/:id/favorite', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.get('/:id', async (req: AuthRequest, res, next) => {
+router.get('/:id', validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const [ingredient, user] = await Promise.all([
       Ingredient.findById(req.params.id).lean(),

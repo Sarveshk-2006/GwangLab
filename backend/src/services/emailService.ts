@@ -1,23 +1,25 @@
 import nodemailer from 'nodemailer';
-import { env } from '../config/env';
+import { getEnv } from '../config/env';
 
 export async function sendPasswordResetEmail(
   email: string,
   resetToken: string
 ): Promise<{ delivered: boolean; devToken?: string }> {
-  if (env.smtpHost && env.smtpUser && env.smtpPass) {
+  const cfg = getEnv();
+
+  if (cfg.smtpHost && cfg.smtpUser && cfg.smtpPass) {
     const transporter = nodemailer.createTransport({
-      host: env.smtpHost,
-      port: env.smtpPort,
-      secure: env.smtpPort === 465,
+      host: cfg.smtpHost,
+      port: cfg.smtpPort,
+      secure: cfg.smtpPort === 465,
       auth: {
-        user: env.smtpUser,
-        pass: env.smtpPass,
+        user: cfg.smtpUser,
+        pass: cfg.smtpPass,
       },
     });
 
     await transporter.sendMail({
-      from: env.smtpFrom,
+      from: cfg.smtpFrom,
       to: email,
       subject: 'GwangLab Password Reset',
       text: `Use this single-use reset code within 15 minutes to reset your GwangLab password:\n\n${resetToken}\n\nIf you did not request this, you can safely ignore this email.`,
@@ -26,9 +28,15 @@ export async function sendPasswordResetEmail(
     return { delivered: true };
   }
 
-  console.log(`[DEV] Password reset token for ${email}: ${resetToken}`);
-  return {
-    delivered: false,
-    devToken: env.nodeEnv === 'development' ? resetToken : undefined,
-  };
+  const allowDevEcho = cfg.nodeEnv === 'development' && cfg.allowDevResetCode;
+  if (allowDevEcho) {
+    console.log(`[DEV] Password reset code generated for ${email} (ALLOW_DEV_RESET_CODE=true)`);
+    return {
+      delivered: false,
+      devToken: resetToken,
+    };
+  }
+
+  console.warn('[Email] SMTP is not configured; password reset email was not delivered.');
+  return { delivered: false };
 }

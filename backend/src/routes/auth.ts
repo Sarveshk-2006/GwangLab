@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { env } from '../config/env';
+import { getEnv } from '../config/env';
 import { AuthRequest, requireAuth, signAuthToken } from '../middleware/auth';
 import { authLimiter } from '../middleware/rateLimiter';
 import { ConsentRecord } from '../models/ConsentRecord';
@@ -43,10 +43,14 @@ const changePasswordSchema = z.object({
   newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
 });
 
+// Precomputed bcrypt hash (cost 12) used to equalize login timing when user/password is absent
+const DUMMY_PASSWORD_HASH = '$2a$12$CwTycUXWue0Thq9StjUM0uJ8u1qJ6t5n3eP1N0F1Y1m1h1V1K1x1y';
+
 router.get('/config', (_req, res) => {
+  const cfg = getEnv();
   res.json({
-    googleEnabled: Boolean(env.googleClientId),
-    googleClientId: env.googleClientId || null,
+    googleEnabled: Boolean(cfg.googleClientId),
+    googleClientId: cfg.googleClientId || null,
   });
 });
 
@@ -77,7 +81,7 @@ router.post('/register', authLimiter, async (req, res, next) => {
       NotificationPreference.create({ userId: user._id }),
     ]);
 
-    const token = signAuthToken(user.id);
+    const token = signAuthToken(user.id, user.tokenVersion ?? 0);
     res.status(201).json({
       token,
       user: {
@@ -98,6 +102,7 @@ router.post('/login', authLimiter, async (req, res, next) => {
     const data = loginSchema.parse(req.body);
     const user = await User.findOne({ email: data.email });
     if (!user || !user.passwordHash) {
+      await bcrypt.compare(data.password, DUMMY_PASSWORD_HASH);
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
@@ -109,7 +114,7 @@ router.post('/login', authLimiter, async (req, res, next) => {
     }
 
     const skinProfile = await SkinProfile.findOne({ userId: user._id }).lean();
-    const token = signAuthToken(user.id);
+    const token = signAuthToken(user.id, user.tokenVersion ?? 0);
 
     res.json({
       token,
@@ -128,7 +133,8 @@ router.post('/login', authLimiter, async (req, res, next) => {
 
 router.post('/google', authLimiter, async (req, res, next) => {
   try {
-    if (!env.googleClientId) {
+    const googleClientId = getEnv().googleClientId;
+    if (!googleClientId) {
       res.status(501).json({ error: 'Google sign-in is not configured on this server' });
       return;
     }
@@ -163,7 +169,7 @@ router.post('/google', authLimiter, async (req, res, next) => {
         name?: string;
       };
 
-      if (payload.aud !== env.googleClientId || !payload.email || !payload.sub) {
+      if (payload.aud !== googleClientId || !payload.email || !payload.sub) {
         res.status(401).json({ error: 'Google token audience mismatch' });
         return;
       }
@@ -196,7 +202,7 @@ router.post('/google', authLimiter, async (req, res, next) => {
       };
 
       const matchesClient =
-        tokenInfo.aud === env.googleClientId || tokenInfo.azp === env.googleClientId;
+        tokenInfo.aud === googleClientId || tokenInfo.azp === googleClientId;
       if (!matchesClient || !userInfo.email || !userInfo.sub) {
         res.status(401).json({ error: 'Google token client mismatch' });
         return;
@@ -227,7 +233,7 @@ router.post('/google', authLimiter, async (req, res, next) => {
     }
 
     const skinProfile = await SkinProfile.findOne({ userId: user._id }).lean();
-    const token = signAuthToken(user.id);
+    const token = signAuthToken(user.id, user.tokenVersion ?? 0);
     res.json({
       token,
       user: {
@@ -243,8 +249,13 @@ router.post('/google', authLimiter, async (req, res, next) => {
   }
 });
 
-router.post('/logout', requireAuth, (_req, res) => {
-  res.json({ message: 'Logged out successfully' });
+router.post('/logout', requireAuth, async (req: AuthRequest, res, next) => {
+  try {
+    await User.updateOne({ _id: req.userId }, { $inc: { tokenVersion: 1 } });
+    res.json({ message: 'Logged out successfully' });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.post('/forgot-password', authLimiter, async (req, res, next) => {
@@ -284,7 +295,7 @@ router.post('/reset-password', authLimiter, async (req, res, next) => {
     const { email, token, newPassword } = resetSchema.parse(req.body);
     const user = await User.findOne({ email });
     if (!user) {
-      res.status(400).json({ error: 'Invalid or expired reset code' });
+      res.status(400).json({ error: 'Reset code is invalid or has expired' });
       return;
     }
 
@@ -302,6 +313,7 @@ router.post('/reset-password', authLimiter, async (req, res, next) => {
     }
 
     user.passwordHash = await bcrypt.hash(newPassword, 12);
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
 
     resetDoc.usedAt = new Date();
@@ -313,7 +325,7 @@ router.post('/reset-password', authLimiter, async (req, res, next) => {
   }
 });
 
-router.post('/change-password', requireAuth, async (req: AuthRequest, res, next) => {
+router.post('/change-password', requireAuth, authLimiter, async (req: AuthRequest, res, next) => {
   try {
     const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
     const user = await User.findById(req.userId);
@@ -329,8 +341,11 @@ router.post('/change-password', requireAuth, async (req: AuthRequest, res, next)
     }
 
     user.passwordHash = await bcrypt.hash(newPassword, 12);
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
-    res.json({ message: 'Password updated successfully' });
+
+    const token = signAuthToken(user.id, user.tokenVersion);
+    res.json({ message: 'Password updated successfully', token });
   } catch (err) {
     next(err);
   }

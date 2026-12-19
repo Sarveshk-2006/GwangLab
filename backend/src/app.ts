@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import { getEnv } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
 import { generalLimiter } from './middleware/rateLimiter';
 import aiRoutes from './routes/ai';
@@ -14,22 +15,57 @@ import scanRoutes from './routes/scans';
 import skinProfileRoutes from './routes/skinProfile';
 import userRoutes from './routes/users';
 
+const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
 export function createApp() {
   const app = express();
+  const cfg = getEnv();
 
   app.use(helmet());
-  app.use(cors());
-  app.use(express.json({ limit: '6mb' }));
+  app.use(
+    cors({
+      origin(origin, callback) {
+        // Native mobile apps and non-browser clients omit the Origin header
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        if (cfg.corsOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        if (
+          cfg.nodeEnv === 'development' &&
+          cfg.corsOrigins.length === 0 &&
+          LOCAL_DEV_ORIGIN_RE.test(origin)
+        ) {
+          callback(null, true);
+          return;
+        }
+        // Disallow cleanly without throwing / crashing the server
+        callback(null, false);
+      },
+      credentials: false,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    })
+  );
+
   app.use(generalLimiter);
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'gwanglab-backend', timestamp: new Date().toISOString() });
   });
 
+  // Scoped higher JSON limit solely for opt-in compressed JPEG scan payloads
+  app.use('/api/scans', express.json({ limit: '4mb' }), scanRoutes);
+
+  // Tight default JSON limit for all remaining endpoints
+  app.use(express.json({ limit: '1mb' }));
+
   app.use('/api/auth', authRoutes);
   app.use('/api/users', userRoutes);
   app.use('/api/skin-profile', skinProfileRoutes);
-  app.use('/api/scans', scanRoutes);
   app.use('/api/routines', routineRoutes);
   app.use('/api/routine-logs', routineLogRoutes);
   app.use('/api/ai', aiRoutes);

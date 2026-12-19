@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { AuthRequest, optionalAuth, requireAuth } from '../middleware/auth';
 import { Product } from '../models/Product';
 import { Wishlist } from '../models/Wishlist';
+import { escapeRegex, validateObjectIdParam } from '../utils/validation';
 
 const router = Router();
 
@@ -24,14 +25,15 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
 
     const filter: Record<string, unknown> = {};
     if (search) {
+      const safeSearch = escapeRegex(search);
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { brand: { $regex: search, $options: 'i' } },
-        { keyIngredients: { $regex: search, $options: 'i' } },
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { brand: { $regex: safeSearch, $options: 'i' } },
+        { keyIngredients: { $regex: safeSearch, $options: 'i' } },
       ];
     }
-    if (category) filter.category = { $regex: category, $options: 'i' };
-    if (concern) filter.concerns = { $regex: concern, $options: 'i' };
+    if (category) filter.category = { $regex: escapeRegex(category), $options: 'i' };
+    if (concern) filter.concerns = { $regex: escapeRegex(concern), $options: 'i' };
 
     const [products, wishlist] = await Promise.all([
       Product.find(filter).sort({ brand: 1, name: 1 }).lean(),
@@ -62,7 +64,7 @@ router.get('/wishlist', requireAuth, async (req: AuthRequest, res, next) => {
   }
 });
 
-router.post('/wishlist/:productId', requireAuth, async (req: AuthRequest, res, next) => {
+router.post('/wishlist/:productId', requireAuth, validateObjectIdParam('productId'), async (req: AuthRequest, res, next) => {
   try {
     const product = await Product.findById(req.params.productId);
     if (!product) {
@@ -81,7 +83,7 @@ router.post('/wishlist/:productId', requireAuth, async (req: AuthRequest, res, n
   }
 });
 
-router.delete('/wishlist/:productId', requireAuth, async (req: AuthRequest, res, next) => {
+router.delete('/wishlist/:productId', requireAuth, validateObjectIdParam('productId'), async (req: AuthRequest, res, next) => {
   try {
     await Wishlist.deleteOne({ userId: req.userId, productId: req.params.productId });
     res.json({ isWishlisted: false, productId: req.params.productId });
@@ -90,7 +92,7 @@ router.delete('/wishlist/:productId', requireAuth, async (req: AuthRequest, res,
   }
 });
 
-router.get('/:id', optionalAuth, async (req: AuthRequest, res, next) => {
+router.get('/:id', optionalAuth, validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const [product, wish] = await Promise.all([
       Product.findById(req.params.id).lean(),

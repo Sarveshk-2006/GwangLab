@@ -4,6 +4,7 @@ import { AuthRequest, requireAuth } from '../middleware/auth';
 import { SkinMetrics } from '../models/SkinMetrics';
 import { SkinScan } from '../models/SkinScan';
 import { ZoneAnalysis } from '../models/ZoneAnalysis';
+import { validateObjectIdParam } from '../utils/validation';
 
 const router = Router();
 router.use(requireAuth);
@@ -167,7 +168,7 @@ router.get('/', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.get('/:id', async (req: AuthRequest, res, next) => {
+router.get('/:id', validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const scan = await SkinScan.findOne({ _id: req.params.id, userId: req.userId }).lean();
     if (!scan) {
@@ -194,7 +195,7 @@ router.get('/:id', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.get('/:id/report', async (req: AuthRequest, res, next) => {
+router.get('/:id/report', validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const scan = await SkinScan.findOne({ _id: req.params.id, userId: req.userId }).lean();
     if (!scan) {
@@ -231,7 +232,7 @@ router.get('/:id/report', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.delete('/:id/photo', async (req: AuthRequest, res, next) => {
+router.delete('/:id/photo', validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const scan = await SkinScan.findOneAndUpdate(
       { _id: req.params.id, userId: req.userId },
@@ -248,7 +249,7 @@ router.delete('/:id/photo', async (req: AuthRequest, res, next) => {
   }
 });
 
-router.delete('/:id', async (req: AuthRequest, res, next) => {
+router.delete('/:id', validateObjectIdParam('id'), async (req: AuthRequest, res, next) => {
   try {
     const scan = await SkinScan.findOneAndDelete({ _id: req.params.id, userId: req.userId });
     if (!scan) {
