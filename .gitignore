@@ -36,3 +36,11 @@ Thumbs.db
 
 # Logs
 *.log
+
+# CV service (Python venv, temp renders, models, test images)
+cv-service/.venv/
+cv-service/tmp_output/
+cv-service/models/*.task
+cv-service/**/__pycache__/
+*.py[cod]
+cv-service/test_images/

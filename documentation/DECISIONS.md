@@ -16,12 +16,13 @@
   - **AI:** Google Gemini API (`@google/genai`, `gemini-2.5-flash`) strictly on the backend; no client-side Gemini SDK or keys.
 
 ## ADR-004: MediaPipe 468-Point CV Runtime
-- **Status:** Pending (decide before Phase 4 PoC)
-- **Context:** The existing `mobile/src/engine/skinAnalysis.ts` uses hardcoded rectangular regions (`DEFAULT_REGIONS`) and static `landmarksSummary` coordinates — no MediaPipe Face Landmarker is currently installed.
-- **Options Under Evaluation:**
-  - **Option A:** Python FastAPI microservice running MediaPipe Face Landmarker + OpenCV for 468-point landmark extraction and zone masking (note: local runtime is Python `3.14.0`, so MediaPipe wheel compatibility must be verified).
-  - **Option B:** Expo Dev Client custom native module / on-device MediaPipe integration.
-- **Decision:** To be finalized prior to Phase 4 Proof of Concept.
+- **Status:** Accepted (PoC active on `feat/phase4-mediapipe-poc`)
+- **Context:** The existing `mobile/src/engine/skinAnalysis.ts` uses hardcoded rectangular regions (`DEFAULT_REGIONS`) and static `landmarksSummary` coordinates with no landmark detector. The Phase 3 environment probe confirmed Python `3.12.10` is already installed locally alongside Python `3.13.7`/`3.14.0`, whereas no Android SDK or `adb` is installed on this machine.
+- **Decision:** Adopt **Option A — Python 3.12 FastAPI + MediaPipe Face Landmarker + OpenCV microservice** (`cv-service/`) as the active CV runtime:
+  - Uses `mediapipe.tasks.python.vision.FaceLandmarker` (MediaPipe `1.5.0`, where legacy `mp.solutions` is removed) with Google's official float16 `face_landmarker.task` bundle (SHA-256 `64184E229B263107BC2B804C6625DB1341FF2BB731874B0BCC2FE6544E0BC9FF`).
+  - Uses standard K-Beauty zone grouping: `tZone` = `["forehead", "nose", "chin"]`, `uZone` = `["leftCheek", "rightCheek"]`, plus `underEyeLeft`, `underEyeRight`, and `chin` individually, with eyes and outer lips masked out.
+  - **Screen 7 UX approach:** Throttled live guidance checks on camera capture + full landmark/zone polygon mesh overlay on the captured review and result views, keeping Expo Go workflow intact without requiring local Android SDK/native prebuilds.
+- **Deferred Alternative:** Option B (Expo Dev Client custom native MediaPipe module) remains deferred until/unless offline on-device inference without a CV backend is required.
 
 ## ADR-005: Cosmetic-Only Framing
 - **Status:** Accepted
