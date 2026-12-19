@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 SERVICE_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SERVICE_ROOT))
 
+from app.confidence import compute_confidence  # noqa: E402
 from app.main import MAX_UPLOAD_BYTES, MODEL_PATH, app, decode_image_in_memory  # noqa: E402
 from app.quality import evaluate_quality  # noqa: E402
 from app.zones import ZONE_GROUPS, extract_zone_masks  # noqa: E402
@@ -214,7 +215,9 @@ def run_test_b(image_path: Path) -> int:
         face_oval_mask=face_oval_mask,
         face_bbox=face_bbox,
     )
+    confidence = compute_confidence(quality, zone_counts)
     print("quality:", json.dumps(quality, indent=2))
+    print("confidence:", json.dumps(confidence, indent=2))
 
     out_dir = SERVICE_ROOT / "tmp_output"
     out_dir.mkdir(parents=True, exist_ok=True)

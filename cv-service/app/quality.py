@@ -1,29 +1,59 @@
 """Deterministic OpenCV + MediaPipe landmark quality and head-pose checks.
 
+Thresholds are configurable via environment variables with safe PoC defaults.
 No random values, no disk writes, and no fabricated fallback scores.
 """
 
 from __future__ import annotations
 
 import math
+import os
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
 
 MIN_DIMENSION_PX = 240
-DARK_GRAY_THRESHOLD = 45.0
-BRIGHT_GRAY_THRESHOLD = 215.0
-OVEREXPOSED_RATIO_THRESHOLD = 0.25
-BLUR_LAPLACIAN_THRESHOLD = 40.0
-
-MAX_ABS_YAW_DEG = 22.0
-MAX_ABS_PITCH_DEG = 20.0
-MAX_ABS_ROLL_DEG = 18.0
-
 MIN_FACE_HEIGHT_RATIO = 0.25
 MAX_FACE_HEIGHT_RATIO = 0.90
 MAX_CENTER_OFFSET = 0.22
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        val = float(raw.strip())
+        return val if math.isfinite(val) else default
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class QualityThresholds:
+    dark_gray_threshold: float = 45.0
+    bright_gray_threshold: float = 230.0
+    overexposed_ratio_max: float = 0.18
+    blur_laplacian_threshold: float = 40.0
+    max_abs_yaw: float = 22.0
+    max_abs_pitch: float = 20.0
+    max_abs_roll: float = 18.0
+    soft_yaw_warn: float = 12.0
+
+
+def get_thresholds() -> QualityThresholds:
+    return QualityThresholds(
+        dark_gray_threshold=_env_float("CV_DARK_GRAY_THRESHOLD", 45.0),
+        bright_gray_threshold=_env_float("CV_BRIGHT_GRAY_THRESHOLD", 230.0),
+        overexposed_ratio_max=_env_float("CV_OVEREXPOSED_RATIO_MAX", 0.18),
+        blur_laplacian_threshold=_env_float("CV_BLUR_LAPLACIAN_THRESHOLD", 40.0),
+        max_abs_yaw=_env_float("CV_MAX_ABS_YAW", 22.0),
+        max_abs_pitch=_env_float("CV_MAX_ABS_PITCH", 20.0),
+        max_abs_roll=_env_float("CV_MAX_ABS_ROLL", 18.0),
+        soft_yaw_warn=_env_float("CV_SOFT_YAW_WARN", 12.0),
+    )
 
 
 def _make_issue(code: str, message: str, severity: str = "error") -> Dict[str, str]:
@@ -38,7 +68,6 @@ def rotation_matrix_to_euler_deg(transform_4x4: np.ndarray) -> Tuple[float, floa
     Returns values rounded to 2 decimals.
     """
     rot = np.asarray(transform_4x4, dtype=np.float64)[:3, :3]
-    # Re-orthonormalize via SVD to guard against mild scale/numerical drift
     u, _, vt = np.linalg.svd(rot)
     rot_ortho = u @ vt
     if np.linalg.det(rot_ortho) < 0:
@@ -50,7 +79,6 @@ def rotation_matrix_to_euler_deg(transform_4x4: np.ndarray) -> Tuple[float, floa
     yaw = float(angles[1])
     roll = float(angles[2])
 
-    # Normalize into (-180, 180]
     def _wrap(deg: float) -> float:
         d = (deg + 180.0) % 360.0 - 180.0
         return round(d, 2)
@@ -64,8 +92,14 @@ def evaluate_quality(
     transform_matrices: Sequence[np.ndarray],
     face_oval_mask: Optional[np.ndarray] = None,
     face_bbox: Optional[Tuple[int, int, int, int]] = None,
+    thresholds: Optional[QualityThresholds] = None,
 ) -> Dict[str, Any]:
-    """Evaluate resolution, face count, framing, head pose, lighting, and blur."""
+    """Evaluate resolution, face count, framing, head pose, lighting, and blur.
+
+    `passed` is `True` only when zero `severity == "error"` issues are raised.
+    Non-blocking `severity == "warning"` advisories (such as `MILD_HEAD_TURN`) do not fail the gate.
+    """
+    t = thresholds or get_thresholds()
     height, width = image_bgr.shape[:2]
     issues: List[Dict[str, str]] = []
 
@@ -93,7 +127,6 @@ def evaluate_quality(
             )
         )
 
-    # Framing checks (only when exactly 1 face bbox is available)
     face_height_ratio: Optional[float] = None
     center_offset_x: Optional[float] = None
     center_offset_y: Optional[float] = None
@@ -130,7 +163,6 @@ def evaluate_quality(
                     )
                 )
 
-    # Head pose from MediaPipe 4x4 facial transformation matrix
     yaw_deg: Optional[float] = None
     pitch_deg: Optional[float] = None
     roll_deg: Optional[float] = None
@@ -138,9 +170,9 @@ def evaluate_quality(
     if face_count == 1 and len(transform_matrices) > 0:
         yaw_deg, pitch_deg, roll_deg = rotation_matrix_to_euler_deg(transform_matrices[0])
         if (
-            abs(yaw_deg) > MAX_ABS_YAW_DEG
-            or abs(pitch_deg) > MAX_ABS_PITCH_DEG
-            or abs(roll_deg) > MAX_ABS_ROLL_DEG
+            abs(yaw_deg) > t.max_abs_yaw
+            or abs(pitch_deg) > t.max_abs_pitch
+            or abs(roll_deg) > t.max_abs_roll
         ):
             issues.append(
                 _make_issue(
@@ -148,8 +180,15 @@ def evaluate_quality(
                     f"Look straight at the camera (yaw {yaw_deg}°, pitch {pitch_deg}°, roll {roll_deg}°).",
                 )
             )
+        elif abs(yaw_deg) > t.soft_yaw_warn:
+            issues.append(
+                _make_issue(
+                    "MILD_HEAD_TURN",
+                    f"Head is slightly turned ({yaw_deg}° yaw). Facing straight on improves cheek symmetry.",
+                    severity="warning",
+                )
+            )
 
-    # Grayscale lighting & blur checks (on faceOval mask if available, else whole frame)
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
     has_mask = face_oval_mask is not None and int(np.count_nonzero(face_oval_mask)) > 100
     region_pixels = gray[face_oval_mask > 0] if has_mask else gray.reshape(-1)  # type: ignore[index]
@@ -164,14 +203,14 @@ def evaluate_quality(
         laplacian_var = 0.0
     laplacian_variance = round(laplacian_var, 2)
 
-    if brightness < DARK_GRAY_THRESHOLD:
+    if brightness < t.dark_gray_threshold:
         issues.append(
             _make_issue(
                 "TOO_DARK",
                 "Lighting is too dark. Move to bright, even natural light.",
             )
         )
-    elif brightness > BRIGHT_GRAY_THRESHOLD or overexposed_ratio > OVEREXPOSED_RATIO_THRESHOLD:
+    elif brightness > t.bright_gray_threshold or overexposed_ratio > t.overexposed_ratio_max:
         issues.append(
             _make_issue(
                 "TOO_BRIGHT",
@@ -179,7 +218,7 @@ def evaluate_quality(
             )
         )
 
-    if laplacian_variance < BLUR_LAPLACIAN_THRESHOLD:
+    if laplacian_variance < t.blur_laplacian_threshold:
         issues.append(
             _make_issue(
                 "BLURRY",
@@ -187,8 +226,9 @@ def evaluate_quality(
             )
         )
 
+    has_error = any(item["severity"] == "error" for item in issues)
     return {
-        "passed": len(issues) == 0,
+        "passed": not has_error,
         "issues": issues,
         "metrics": {
             "width": width,
@@ -205,4 +245,3 @@ def evaluate_quality(
             "rollDeg": roll_deg,
         },
     }
-

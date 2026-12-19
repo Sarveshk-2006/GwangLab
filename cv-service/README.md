@@ -36,14 +36,39 @@ cd cv-service
 ```
 
 Endpoints:
-- `GET /health` — MediaPipe/OpenCV versions, model load status, expected min landmarks (`468`), SHA-256 prefix.
-- `POST /analyze/poc` — multipart `file` upload (`image/jpeg`, `image/png`, `image/webp`, max `10 MB`); returns `landmarkCount`, `quality`, `zones`, `tZone`, `uZone`, `processingMs`, `note`.
+- `GET /health` — MediaPipe/OpenCV versions, model load status, expected min landmarks (`468`), SHA-256 prefix (always unauthenticated; leaks no secrets).
+- `POST /v1/validate-and-extract` — primary Express-bridge endpoint; multipart `file` upload (`image/jpeg`, `image/png`, `image/webp`, max `10 MB`); returns `landmarkCount`, `quality`, `confidence`, `zones`, `tZone`, `uZone`, `processingMs`.
+- `POST /analyze/poc` — same pipeline plus `note` field for PoC inspection.
+
+### Optional Internal Authentication
+Set `CV_SERVICE_API_KEY` to require matching `X-CV-Service-Key` header (constant-time `hmac.compare_digest`) on `/v1/validate-and-extract` and `/analyze/poc`. When unset (local loopback dev), requests are accepted without a key.
+
+### Configurable Quality Thresholds (Env Vars)
+| Variable | Default | Purpose |
+|---|---|---|
+| `CV_DARK_GRAY_THRESHOLD` | `45.0` | Hard fail `TOO_DARK` below this `faceOval` mean grayscale |
+| `CV_BRIGHT_GRAY_THRESHOLD` | `230.0` | Hard fail `TOO_BRIGHT` above this mean grayscale |
+| `CV_OVEREXPOSED_RATIO_MAX` | `0.18` | Hard fail `TOO_BRIGHT` if ≥245 px fraction exceeds this |
+| `CV_BLUR_LAPLACIAN_THRESHOLD` | `40.0` | Hard fail `BLURRY` below this Laplacian variance |
+| `CV_MAX_ABS_YAW` / `CV_MAX_ABS_PITCH` / `CV_MAX_ABS_ROLL` | `22.0` / `20.0` / `18.0` | Hard fail `WRONG_ORIENTATION` |
+| `CV_SOFT_YAW_WARN` | `12.0` | Non-blocking warning `MILD_HEAD_TURN` when `12° < |yaw| ≤ 22°` |
+
+### Confidence Score Formula (`app/confidence.py`)
+Equal-weighted (`0.25` each) normalized deterministic blend mapped to `0..100`:
+- `sharpness` (`0.25`): ramps `0 → 0.5` up to `CV_BLUR_LAPLACIAN_THRESHOLD`, `0.5 → 1.0` up to `max(3.5×threshold, 140)`.
+- `lighting` (`0.25`): `0.7 × brightnessMidtone` (ideal `105..190`) + `0.3 × (1 - overexposedRatio / max)`.
+- `headPose` (`0.25`): `0.5 × min(yaw_s, pitch_s, roll_s) + 0.5 × mean(...)`.
+- `symmetry` (`0.25`): `0.7 × (min(L,R) / max(L,R)) + 0.3 × faceHeightCoverage`.
+- Levels: `high` (`≥ 80`), `medium` (`55..79`), `low` (`< 55`). Failed quality (`passed=False`) caps `score ≤ 40` and forces `level="low"`. A `MILD_HEAD_TURN` warning or cheek visibility ratio `< 60%` caps `score ≤ 79` (`"medium"`).
 
 ## 4. Verification
 
 ```powershell
 # Test A: automated synthetic quality & HTTP endpoint checks
 cv-service\.venv\Scripts\python.exe cv-service\scripts\verify_poc.py
+
+# Confidence engine & API-key unit tests
+cv-service\.venv\Scripts\python.exe cv-service\scripts\test_confidence.py
 
 # Test B: run on your own local portrait (saves overlay to gitignored cv-service/tmp_output/)
 cv-service\.venv\Scripts\python.exe cv-service\scripts\verify_poc.py --image "C:\path\to\portrait.jpg"

@@ -1,12 +1,15 @@
-"""GwangLab Phase 4 Isolated MediaPipe Face Landmarker PoC (FastAPI).
+"""GwangLab Phase 5 MediaPipe Face Landmarker Service (FastAPI).
 
 Processes uploaded images strictly in memory — zero disk persistence, zero DB, zero Gemini.
+Optional internal authentication via `CV_SERVICE_API_KEY` (`X-CV-Service-Key` header).
 """
 
 from __future__ import annotations
 
+import hmac
 import hashlib
 import io
+import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,11 +18,12 @@ from typing import Any, AsyncIterator, Dict, Optional
 import cv2
 import mediapipe as mp
 import numpy as np
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
 from PIL import Image, ImageOps
 
+from app.confidence import compute_confidence
 from app.quality import evaluate_quality
 from app.zones import ZONE_GROUPS, extract_zone_masks
 
@@ -37,6 +41,14 @@ def _compute_sha256_prefix(path: Path, length: int = 12) -> str:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()[:length]
+
+
+def _verify_service_key(provided_key: Optional[str]) -> None:
+    expected = os.getenv("CV_SERVICE_API_KEY", "").strip()
+    if not expected:
+        return
+    if not provided_key or not hmac.compare_digest(provided_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing CV service key.")
 
 
 @asynccontextmanager
@@ -66,8 +78,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="GwangLab CV Service (Phase 4 PoC)",
-    version="0.1.0",
+    title="GwangLab CV Service (Phase 5)",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -88,20 +100,7 @@ def decode_image_in_memory(raw_bytes: bytes) -> np.ndarray:
         return bgr
 
 
-@app.get("/health")
-def health() -> Dict[str, Any]:
-    return {
-        "status": "ok" if _landmarker is not None else "unavailable",
-        "mediapipeVersion": mp.__version__,
-        "opencvVersion": cv2.__version__,
-        "modelLoaded": _landmarker is not None,
-        "expectedMinLandmarks": 468,
-        "modelSha256Prefix": _model_sha256_prefix,
-    }
-
-
-@app.post("/analyze/poc")
-async def analyze_poc(file: UploadFile = File(...)) -> Dict[str, Any]:
+async def _run_validation_pipeline(file: UploadFile) -> Dict[str, Any]:
     if _landmarker is None:
         raise HTTPException(status_code=503, detail="FaceLandmarker model is not loaded.")
 
@@ -134,6 +133,7 @@ async def analyze_poc(file: UploadFile = File(...)) -> Dict[str, Any]:
 
     landmark_count = 0
     zones_payload: Dict[str, Any] = {}
+    zone_pixel_counts: Dict[str, int] = {}
     face_oval_mask: Optional[np.ndarray] = None
     face_bbox = None
     t_zone_summary: Dict[str, Any] = {"members": ZONE_GROUPS["tZone"], "totalPixelCount": 0}
@@ -152,6 +152,7 @@ async def analyze_poc(file: UploadFile = File(...)) -> Dict[str, Any]:
             "polygonNorm": face_oval_res.polygon_norm,
         }
         for name, zr in zone_results.items():
+            zone_pixel_counts[name] = zr.pixel_count
             zones_payload[name] = {
                 "pixelCount": zr.pixel_count,
                 "bbox": list(zr.bbox),
@@ -174,15 +175,47 @@ async def analyze_poc(file: UploadFile = File(...)) -> Dict[str, Any]:
         face_oval_mask=face_oval_mask,
         face_bbox=face_bbox,
     )
-
+    confidence = compute_confidence(quality, zone_pixel_counts)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
     return {
         "landmarkCount": landmark_count,
         "quality": quality,
+        "confidence": confidence,
         "zones": zones_payload,
         "tZone": t_zone_summary,
         "uZone": u_zone_summary,
         "processingMs": elapsed_ms,
-        "note": "PoC only — cosmetic landmark/quality pipeline; no skin scoring yet",
     }
 
+
+@app.get("/health")
+def health() -> Dict[str, Any]:
+    return {
+        "status": "ok" if _landmarker is not None else "unavailable",
+        "mediapipeVersion": mp.__version__,
+        "opencvVersion": cv2.__version__,
+        "modelLoaded": _landmarker is not None,
+        "expectedMinLandmarks": 468,
+        "modelSha256Prefix": _model_sha256_prefix,
+    }
+
+
+@app.post("/v1/validate-and-extract")
+async def validate_and_extract(
+    file: UploadFile = File(...),
+    x_cv_service_key: Optional[str] = Header(default=None, alias="X-CV-Service-Key"),
+) -> Dict[str, Any]:
+    _verify_service_key(x_cv_service_key)
+    return await _run_validation_pipeline(file)
+
+
+@app.post("/analyze/poc")
+async def analyze_poc(
+    file: UploadFile = File(...),
+    x_cv_service_key: Optional[str] = Header(default=None, alias="X-CV-Service-Key"),
+) -> Dict[str, Any]:
+    _verify_service_key(x_cv_service_key)
+    payload = await _run_validation_pipeline(file)
+    payload["note"] = "PoC only — cosmetic landmark/quality pipeline; no skin scoring yet"
+    return payload

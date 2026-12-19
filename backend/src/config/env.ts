@@ -28,6 +28,13 @@ export function parseCorsOrigins(raw?: string): string[] {
     .filter(Boolean);
 }
 
+export function parseTimeoutMs(raw?: string, fallback = 15000): number {
+  if (!raw || !raw.trim()) return fallback;
+  const n = Number(raw.trim());
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(60_000, Math.max(1_000, Math.round(n)));
+}
+
 export interface AppEnv {
   port: number;
   nodeEnv: string;
@@ -36,6 +43,9 @@ export interface AppEnv {
   geminiApiKey: string;
   corsOrigins: string[];
   allowDevResetCode: boolean;
+  cvServiceUrl: string;
+  cvServiceApiKey: string;
+  cvServiceTimeoutMs: number;
   googleClientId: string;
   smtpHost: string;
   smtpPort: number;
@@ -45,9 +55,18 @@ export interface AppEnv {
 }
 
 export function getEnv(): AppEnv {
+  const nodeEnv = process.env.NODE_ENV || 'development';
+  const rawCvUrl = process.env.CV_SERVICE_URL;
+  const cvServiceUrl =
+    rawCvUrl !== undefined
+      ? rawCvUrl.trim().replace(/\/+$/, '')
+      : nodeEnv !== 'production'
+      ? 'http://127.0.0.1:8001'
+      : '';
+
   return {
     port: Number(process.env.PORT || 5000),
-    nodeEnv: process.env.NODE_ENV || 'development',
+    nodeEnv,
     get mongodbUri(): string {
       return requireEnvVar('MONGODB_URI');
     },
@@ -59,6 +78,9 @@ export function getEnv(): AppEnv {
     },
     corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
     allowDevResetCode: process.env.ALLOW_DEV_RESET_CODE === 'true',
+    cvServiceUrl,
+    cvServiceApiKey: process.env.CV_SERVICE_API_KEY?.trim() || '',
+    cvServiceTimeoutMs: parseTimeoutMs(process.env.CV_SERVICE_TIMEOUT_MS, 15000),
     googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || '',
     smtpHost: process.env.SMTP_HOST?.trim() || '',
     smtpPort: Number(process.env.SMTP_PORT || 587),

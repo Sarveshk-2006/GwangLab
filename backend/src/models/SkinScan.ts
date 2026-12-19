@@ -1,10 +1,37 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
+export interface IScanQualityIssue {
+  code: string;
+  message: string;
+  severity: 'error' | 'warning';
+}
+
+export interface IScanImageQuality {
+  passed: boolean;
+  issues: IScanQualityIssue[];
+  brightness?: number;
+  overexposedRatio?: number;
+  laplacianVariance?: number;
+  faceCount?: number;
+  yawDeg?: number | null;
+  pitchDeg?: number | null;
+  rollDeg?: number | null;
+}
+
+export interface IScanConfidence {
+  score: number;
+  level: 'high' | 'medium' | 'low';
+  reasons: string[];
+}
+
 export interface ISkinScan extends Document {
   userId: mongoose.Types.ObjectId;
   algorithmVersion: string;
+  analysisStatus: 'completed' | 'rejected_quality' | 'failed';
   captureSource: 'camera' | 'upload';
   lightingNote?: string;
+  imageQuality?: IScanImageQuality;
+  confidence?: IScanConfidence;
   photoRetained: boolean;
   photoDataUrl?: string;
   thumbnailDataUrl?: string;
@@ -38,12 +65,42 @@ const pointSchema = new Schema(
   { _id: false }
 );
 
+const qualityIssueSchema = new Schema(
+  {
+    code: { type: String, required: true },
+    message: { type: String, required: true },
+    severity: { type: String, enum: ['error', 'warning'], default: 'error' },
+  },
+  { _id: false }
+);
+
 const skinScanSchema = new Schema<ISkinScan>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     algorithmVersion: { type: String, required: true, default: '1.0.0' },
+    analysisStatus: {
+      type: String,
+      enum: ['completed', 'rejected_quality', 'failed'],
+      default: 'completed',
+    },
     captureSource: { type: String, enum: ['camera', 'upload'], required: true },
     lightingNote: { type: String, trim: true },
+    imageQuality: {
+      passed: { type: Boolean },
+      issues: { type: [qualityIssueSchema], default: undefined },
+      brightness: { type: Number },
+      overexposedRatio: { type: Number },
+      laplacianVariance: { type: Number },
+      faceCount: { type: Number },
+      yawDeg: { type: Number },
+      pitchDeg: { type: Number },
+      rollDeg: { type: Number },
+    },
+    confidence: {
+      score: { type: Number, min: 0, max: 100 },
+      level: { type: String, enum: ['high', 'medium', 'low'] },
+      reasons: { type: [String], default: undefined },
+    },
     photoRetained: { type: Boolean, default: false },
     photoDataUrl: { type: String },
     thumbnailDataUrl: { type: String },
