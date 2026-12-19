@@ -1,7 +1,38 @@
+# Dependencies
 node_modules/
+
+# Build & coverage outputs
 dist/
-.expo/
+build/
+coverage/
+*.tsbuildinfo
+
+# Environment files (keep .env.example tracked)
 .env
+.env.*
 backend/.env
+backend/.env.*
 mobile/.env
+mobile/.env.*
+!.env.example
+!backend/.env.example
+!mobile/.env.example
+
+# Expo & native mobile artifacts / signing keys
+.expo/
+mobile/ios/
+mobile/android/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
 *.log
