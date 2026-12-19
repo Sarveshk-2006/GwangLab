@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { apiRequest } from '../src/api/client';
 import { Card, Chip, ErrorState, LoadingState } from '../src/components/UI';
 import { COLORS, FONTS, RADII, SPACING } from '../src/theme/tokens';
@@ -49,14 +49,21 @@ export default function ProductsScreen() {
   }, [load]);
 
   async function toggleWishlist(p: ProductItem) {
-    if (p.isWishlisted) {
-      await apiRequest(`/products/wishlist/${p._id}`, { method: 'DELETE' });
-    } else {
-      await apiRequest(`/products/wishlist/${p._id}`, { method: 'POST' });
+    try {
+      if (p.isWishlisted) {
+        await apiRequest(`/products/wishlist/${p._id}`, { method: 'DELETE' });
+      } else {
+        await apiRequest(`/products/wishlist/${p._id}`, { method: 'POST' });
+      }
+      setProducts((prev) =>
+        prev.map((item) => (item._id === p._id ? { ...item, isWishlisted: !p.isWishlisted } : item))
+      );
+    } catch (err) {
+      Alert.alert(
+        'Wishlist Error',
+        err instanceof Error ? err.message : 'Could not update wishlist right now.'
+      );
     }
-    setProducts((prev) =>
-      prev.map((item) => (item._id === p._id ? { ...item, isWishlisted: !p.isWishlisted } : item))
-    );
   }
 
   const displayed = wishlistOnly ? products.filter((p) => p.isWishlisted) : products;

@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { apiRequest } from '../src/api/client';
+import { AI_REQUEST_TIMEOUT_MS, apiRequest } from '../src/api/client';
 import { Card, Chip, ErrorState, LoadingState } from '../src/components/UI';
 import { COLORS, FONTS, RADII, SPACING } from '../src/theme/tokens';
 
@@ -67,6 +67,7 @@ export default function ChatScreen() {
       }>('/ai/chat', {
         method: 'POST',
         body: JSON.stringify({ message: msg }),
+        timeoutMs: AI_REQUEST_TIMEOUT_MS,
       });
       setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
     } catch (err) {
@@ -84,8 +85,15 @@ export default function ChatScreen() {
         text: 'Clear',
         style: 'destructive',
         onPress: async () => {
-          await apiRequest('/ai/chat/history', { method: 'DELETE' });
-          setMessages([]);
+          try {
+            await apiRequest('/ai/chat/history', { method: 'DELETE' });
+            setMessages([]);
+          } catch (err) {
+            Alert.alert(
+              'Clear Error',
+              err instanceof Error ? err.message : 'Could not clear chat history.'
+            );
+          }
         },
       },
     ]);

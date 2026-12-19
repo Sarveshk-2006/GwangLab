@@ -34,6 +34,7 @@ interface AuthContextValue {
   googleClientId: string | null;
   refreshSession: () => Promise<void>;
   signInWithToken: (token: string, user: UserInfo, profile: SkinProfileInfo | null) => Promise<void>;
+  updateSessionToken: (token: string) => Promise<void>;
   setSkinProfile: (profile: SkinProfileInfo | null) => void;
   signOut: () => Promise<void>;
 }
@@ -103,6 +104,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const updateSessionToken = useCallback(async (token: string) => {
+    await setStoredToken(token);
+  }, []);
+
   const signOut = useCallback(async () => {
     try {
       await apiRequest('/auth/logout', { method: 'POST' });
@@ -124,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         googleClientId,
         refreshSession,
         signInWithToken,
+        updateSessionToken,
         setSkinProfile,
         signOut,
       }}

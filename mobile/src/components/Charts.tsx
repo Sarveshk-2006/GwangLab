@@ -209,24 +209,40 @@ export function TrendLineChart({
   );
 }
 
+type PolygonPoint = [number, number] | { x: number; y: number };
+
+function normalizePoint(pt: PolygonPoint): { x: number; y: number } {
+  return Array.isArray(pt) ? { x: pt[0], y: pt[1] } : pt;
+}
+
 export function HeatmapOverlayGrid({
   rows,
   cols,
   values,
   mode,
   size = 220,
+  heatmapFaceMask,
+  faceOvalPolygon,
+  cropToFace = true,
 }: {
   rows: number;
   cols: number;
   values: number[];
   mode: 'oiliness' | 'redness' | 'texture' | 'hydration';
   size?: number;
+  heatmapFaceMask?: number[];
+  faceOvalPolygon?: PolygonPoint[];
+  cropToFace?: boolean;
 }) {
-  const cellW = size / cols;
-  const cellH = size / rows;
+  const isV2Masked = Boolean(heatmapFaceMask && heatmapFaceMask.length === values.length && heatmapFaceMask.length > 0);
+  const normalizedPoly = (faceOvalPolygon || []).map(normalizePoint);
+  const hasPoly = normalizedPoly.length >= 3;
 
   const getColor = (val: number) => {
-    const alpha = Math.max(0.08, Math.min(0.68, val / 120));
+    const ratio = isV2Masked
+      ? Math.max(0, Math.min(1, val))
+      : Math.max(0, Math.min(1, val / 100));
+    const alpha = Math.max(0.1, Math.min(0.72, 0.1 + ratio * 0.62));
     switch (mode) {
       case 'oiliness':
         return `rgba(218, 165, 32, ${alpha})`;
@@ -239,12 +255,79 @@ export function HeatmapOverlayGrid({
     }
   };
 
+  if (isV2Masked) {
+    let vx = 0;
+    let vy = 0;
+    let side = 1;
+
+    if (cropToFace && hasPoly) {
+      let minX = 1;
+      let minY = 1;
+      let maxX = 0;
+      let maxY = 0;
+      for (const p of normalizedPoly) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const bw = Math.max(0.1, maxX - minX);
+      const bh = Math.max(0.1, maxY - minY);
+      const pad = Math.max(bw, bh) * 0.08;
+      side = Math.min(1, Math.max(bw, bh) + pad * 2);
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      vx = Math.max(0, Math.min(1 - side, cx - side / 2));
+      vy = Math.max(0, Math.min(1 - side, cy - side / 2));
+    }
+
+    const cellW = 1 / cols;
+    const cellH = 1 / rows;
+    const polyPoints = hasPoly ? normalizedPoly.map((p) => `${p.x},${p.y}`).join(' ') : '';
+
+    return (
+      <Svg
+        width={size}
+        height={size}
+        viewBox={`${vx} ${vy} ${side} ${side}`}
+        style={StyleSheet.absoluteFillObject}
+      >
+        {values.map((val, idx) => {
+          if (heatmapFaceMask![idx] !== 1) return null;
+          const r = Math.floor(idx / cols);
+          const c = idx % cols;
+          return (
+            <Rect
+              key={idx}
+              x={c * cellW}
+              y={r * cellH}
+              width={cellW}
+              height={cellH}
+              fill={getColor(val)}
+            />
+          );
+        })}
+        {hasPoly ? (
+          <Polygon
+            points={polyPoints}
+            fill="none"
+            stroke={COLORS.deepAccent}
+            strokeWidth={side * 0.008}
+            strokeOpacity={0.55}
+          />
+        ) : null}
+      </Svg>
+    );
+  }
+
+  // Legacy pre-v2 fallback (unmasked 0..100 values inside static oval)
+  const cellW = size / cols;
+  const cellH = size / rows;
   return (
     <Svg width={size} height={size} style={StyleSheet.absoluteFillObject}>
       {values.map((val, idx) => {
         const r = Math.floor(idx / cols);
         const c = idx % cols;
-        // Mask outside oval face silhouette
         const nx = (c + 0.5) / cols - 0.5;
         const ny = (r + 0.5) / rows - 0.5;
         const inOval = (nx * nx) / (0.36 * 0.36) + (ny * ny) / (0.44 * 0.44) <= 1;

@@ -54,8 +54,12 @@ export default function ScanHistoryScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await apiRequest(`/scans/${id}`, { method: 'DELETE' });
-          setScans((prev) => prev.filter((s) => s._id !== id));
+          try {
+            await apiRequest(`/scans/${id}`, { method: 'DELETE' });
+            setScans((prev) => prev.filter((s) => s._id !== id));
+          } catch (err) {
+            Alert.alert('Delete Error', err instanceof Error ? err.message : 'Could not delete scan.');
+          }
         },
       },
     ]);

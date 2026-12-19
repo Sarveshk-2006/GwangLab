@@ -19,11 +19,16 @@ import { COLORS, FONTS, RADII, SPACING } from '../src/theme/tokens';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { user, refreshSession, signOut } = useAuth();
+  const { user, refreshSession, updateSessionToken, signOut } = useAuth();
 
   const [name, setName] = useState(user?.name || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [savingNotifications, setSavingNotifications] = useState(false);
+  const [deletingHistory, setDeletingHistory] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   // Notification preferences (NOT-1)
   const [amEnabled, setAmEnabled] = useState(false);
@@ -61,12 +66,19 @@ export default function SettingsScreen() {
       Alert.alert('Invalid name', 'Name must be at least 2 characters.');
       return;
     }
-    await apiRequest('/users/profile', {
-      method: 'PUT',
-      body: JSON.stringify({ name: name.trim() }),
-    });
-    await refreshSession();
-    Alert.alert('Saved', 'Your account name has been updated.');
+    setSavingName(true);
+    try {
+      await apiRequest('/users/profile', {
+        method: 'PUT',
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      await refreshSession();
+      Alert.alert('Saved', 'Your account name has been updated.');
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Could not update your name.');
+    } finally {
+      setSavingName(false);
+    }
   }
 
   async function handleChangePassword() {
@@ -74,56 +86,69 @@ export default function SettingsScreen() {
       Alert.alert('Invalid input', 'Enter your current password and a new password (8+ chars).');
       return;
     }
+    setChangingPassword(true);
     try {
-      await apiRequest('/auth/change-password', {
+      const res = await apiRequest<{ message: string; token?: string }>('/auth/change-password', {
         method: 'POST',
         body: JSON.stringify({ currentPassword, newPassword }),
       });
+      if (res.token) {
+        await updateSessionToken(res.token);
+      }
       setCurrentPassword('');
       setNewPassword('');
-      Alert.alert('Updated', 'Your password has been changed.');
+      Alert.alert('Updated', res.message || 'Your password has been changed.');
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Could not update password');
+    } finally {
+      setChangingPassword(false);
     }
   }
 
   async function handleSaveNotifications() {
-    if ((amEnabled || pmEnabled || completionNudgeEnabled || weeklySummaryEnabled) && Platform.OS !== 'web') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission Needed', 'Enable notifications in device settings to receive reminders.');
-      } else {
-        await Notifications.cancelAllScheduledNotificationsAsync();
-        const scheduleDaily = async (hhmm: string, title: string, body: string) => {
-          const [h, m] = hhmm.split(':').map(Number);
-          if (Number.isFinite(h) && Number.isFinite(m)) {
-            await Notifications.scheduleNotificationAsync({
-              content: { title, body },
-              trigger: {
-                type: Notifications.SchedulableTriggerInputTypes.DAILY,
-                hour: h,
-                minute: m,
-              },
-            });
-          }
-        };
-        if (amEnabled) await scheduleDaily(amTime, 'GwangLab Morning Routine', 'Time for your AM Protect steps!');
-        if (pmEnabled) await scheduleDaily(pmTime, 'GwangLab Evening Routine', 'Time for your PM Repair steps!');
+    setSavingNotifications(true);
+    try {
+      if ((amEnabled || pmEnabled || completionNudgeEnabled || weeklySummaryEnabled) && Platform.OS !== 'web') {
+        const { status } = await Notifications.requestPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission Needed', 'Enable notifications in device settings to receive reminders.');
+        } else {
+          await Notifications.cancelAllScheduledNotificationsAsync();
+          const scheduleDaily = async (hhmm: string, title: string, body: string) => {
+            const [h, m] = hhmm.split(':').map(Number);
+            if (Number.isFinite(h) && Number.isFinite(m)) {
+              await Notifications.scheduleNotificationAsync({
+                content: { title, body },
+                trigger: {
+                  type: Notifications.SchedulableTriggerInputTypes.DAILY,
+                  hour: h,
+                  minute: m,
+                },
+              });
+            }
+          };
+          if (amEnabled) await scheduleDaily(amTime, 'GwangLab Morning Routine', 'Time for your AM Protect steps!');
+          if (pmEnabled) await scheduleDaily(pmTime, 'GwangLab Evening Routine', 'Time for your PM Repair steps!');
+        }
       }
-    }
 
-    await apiRequest('/notifications/preferences', {
-      method: 'PUT',
-      body: JSON.stringify({
-        amEnabled,
-        amTime,
-        pmEnabled,
-        pmTime,
-        completionNudgeEnabled,
-        weeklySummaryEnabled,
-      }),
-    });
-    Alert.alert('Saved', 'Notification preferences updated.');
+      await apiRequest('/notifications/preferences', {
+        method: 'PUT',
+        body: JSON.stringify({
+          amEnabled,
+          amTime,
+          pmEnabled,
+          pmTime,
+          completionNudgeEnabled,
+          weeklySummaryEnabled,
+        }),
+      });
+      Alert.alert('Saved', 'Notification preferences updated.');
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Could not save reminder preferences.');
+    } finally {
+      setSavingNotifications(false);
+    }
   }
 
   async function handleExportData() {
@@ -148,8 +173,15 @@ export default function SettingsScreen() {
           text: 'Delete All Scans',
           style: 'destructive',
           onPress: async () => {
-            await apiRequest('/scans', { method: 'DELETE' });
-            Alert.alert('Deleted', 'All scan history and photos have been removed.');
+            setDeletingHistory(true);
+            try {
+              await apiRequest('/scans', { method: 'DELETE' });
+              Alert.alert('Deleted', 'All scan history and photos have been removed.');
+            } catch (err) {
+              Alert.alert('Error', err instanceof Error ? err.message : 'Could not delete scan history.');
+            } finally {
+              setDeletingHistory(false);
+            }
           },
         },
       ]
@@ -166,9 +198,16 @@ export default function SettingsScreen() {
           text: 'Delete Account',
           style: 'destructive',
           onPress: async () => {
-            await apiRequest('/users/account', { method: 'DELETE' });
-            await signOut();
-            router.replace('/welcome');
+            setDeletingAccount(true);
+            try {
+              await apiRequest('/users/account', { method: 'DELETE' });
+              await signOut();
+              router.replace('/welcome');
+            } catch (err) {
+              Alert.alert('Error', err instanceof Error ? err.message : 'Could not delete account.');
+            } finally {
+              setDeletingAccount(false);
+            }
           },
         },
       ]
@@ -189,7 +228,11 @@ export default function SettingsScreen() {
           placeholder="Your name"
           placeholderTextColor={COLORS.textSecondary}
         />
-        <SecondaryButton title="Save Name" onPress={handleSaveName} />
+        <SecondaryButton
+          title={savingName ? 'Saving...' : 'Save Name'}
+          onPress={handleSaveName}
+          disabled={savingName}
+        />
       </Card>
 
       <Card style={styles.card}>
@@ -210,7 +253,11 @@ export default function SettingsScreen() {
           placeholderTextColor={COLORS.textSecondary}
           secureTextEntry
         />
-        <SecondaryButton title="Update Password" onPress={handleChangePassword} />
+        <SecondaryButton
+          title={changingPassword ? 'Updating...' : 'Update Password'}
+          onPress={handleChangePassword}
+          disabled={changingPassword}
+        />
       </Card>
 
       <Card style={styles.card}>
@@ -243,20 +290,26 @@ export default function SettingsScreen() {
           value={weeklySummaryEnabled}
           onChange={setWeeklySummaryEnabled}
         />
-        <PrimaryButton title="Save Reminder Preferences" onPress={handleSaveNotifications} />
+        <PrimaryButton
+          title="Save Reminder Preferences"
+          onPress={handleSaveNotifications}
+          loading={savingNotifications}
+        />
       </Card>
 
       <Card style={styles.card}>
         <Text style={styles.heading}>Privacy & Data Controls</Text>
         <SecondaryButton title="Export My Data (JSON)" onPress={handleExportData} />
         <SecondaryButton
-          title="Delete All Scan History & Photos"
+          title={deletingHistory ? 'Deleting...' : 'Delete All Scan History & Photos'}
           onPress={handleDeleteHistory}
+          disabled={deletingHistory || deletingAccount}
           style={{ backgroundColor: COLORS.warningBg }}
         />
         <SecondaryButton
-          title="Delete My Account"
+          title={deletingAccount ? 'Deleting...' : 'Delete My Account'}
           onPress={handleDeleteAccount}
+          disabled={deletingHistory || deletingAccount}
           style={{ backgroundColor: COLORS.dangerBg }}
           textStyle={{ color: COLORS.danger }}
         />

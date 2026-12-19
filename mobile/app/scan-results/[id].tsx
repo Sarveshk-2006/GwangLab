@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { apiRequest } from '../../src/api/client';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AI_REQUEST_TIMEOUT_MS, apiRequest, V2ScanResult } from '../../src/api/client';
 import { FiveMetrics, HeatmapOverlayGrid, ScoreRadarChart } from '../../src/components/Charts';
 import {
   Card,
@@ -30,25 +30,7 @@ interface ZoneItem {
 }
 
 interface ScanDetailResponse {
-  scan: {
-    _id: string;
-    algorithmVersion: string;
-    overallScore: number;
-    strongestMetric: string;
-    weakestMetric: string;
-    observations: string[];
-    photoRetained: boolean;
-    photoDataUrl?: string;
-    createdAt: string;
-    heatmapGrid?: {
-      rows: number;
-      cols: number;
-      oiliness: number[];
-      redness: number[];
-      texture: number[];
-      hydration: number[];
-    };
-  };
+  scan: V2ScanResult;
   metrics: FiveMetrics;
   zoneAnalysis: { zones: ZoneItem[] };
 }
@@ -105,6 +87,8 @@ const HEATMAP_MODES: Array<{ key: 'oiliness' | 'redness' | 'texture' | 'hydratio
 ];
 
 const REGION_CHIPS: Array<{ key: string; label: string }> = [
+  { key: 'tZone', label: 'T-Zone' },
+  { key: 'uZone', label: 'U-Zone' },
   { key: 'forehead', label: 'Forehead' },
   { key: 'nose', label: 'Nose' },
   { key: 'leftCheek', label: 'Left Cheek' },
@@ -112,6 +96,16 @@ const REGION_CHIPS: Array<{ key: string; label: string }> = [
   { key: 'chin', label: 'Chin' },
   { key: 'underEye', label: 'Under-Eye' },
 ];
+
+function getConfidenceStyle(level: 'high' | 'medium' | 'low') {
+  if (level === 'high') {
+    return { bg: '#EFF5ED', border: COLORS.success, text: COLORS.successText };
+  }
+  if (level === 'medium') {
+    return { bg: COLORS.warningBg, border: COLORS.beige, text: COLORS.textPrimary };
+  }
+  return { bg: COLORS.blushSoft, border: COLORS.accent, text: COLORS.deepAccent };
+}
 
 export default function ScanResultsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -125,6 +119,9 @@ export default function ScanResultsScreen() {
   const [selectedRegion, setSelectedRegion] = useState('forehead');
   const [expandedMetric, setExpandedMetric] = useState<string | null>('luminosity');
   const [generatingRoutine, setGeneratingRoutine] = useState(false);
+  const [sharingPdf, setSharingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const [showPhotoLayer, setShowPhotoLayer] = useState(false);
 
   const loadScan = useCallback(async () => {
     setError('');
@@ -149,6 +146,7 @@ export default function ScanResultsScreen() {
       await apiRequest('/routines/generate', {
         method: 'POST',
         body: JSON.stringify({ scanId: id, save: true }),
+        timeoutMs: AI_REQUEST_TIMEOUT_MS,
       });
       router.push('/(tabs)/routine');
     } catch (err) {
@@ -160,28 +158,47 @@ export default function ScanResultsScreen() {
 
   async function handleSharePdf() {
     if (!data) return;
-    await generateAndSharePdfReport({
-      userName: user?.name || 'GwangLab User',
-      scanDate: data.scan.createdAt,
-      algorithmVersion: data.scan.algorithmVersion,
-      overallScore: data.scan.overallScore,
-      strongestMetric: data.scan.strongestMetric,
-      weakestMetric: data.scan.weakestMetric,
-      metrics: data.metrics,
-      observations: data.scan.observations,
-      zones: data.zoneAnalysis.zones,
-      sensitivities: skinProfile?.sensitivities || [],
-      photoIncluded: data.scan.photoRetained,
-      photoDataUrl: data.scan.photoDataUrl,
-    });
+    setPdfError('');
+    setSharingPdf(true);
+    try {
+      await generateAndSharePdfReport({
+        userName: user?.name || 'GwangLab User',
+        scanDate: data.scan.createdAt,
+        algorithmVersion: data.scan.algorithmVersion,
+        overallScore: data.scan.overallScore,
+        strongestMetric: data.scan.strongestMetric,
+        weakestMetric: data.scan.weakestMetric,
+        metrics: data.metrics,
+        observations: data.scan.observations,
+        zones: data.zoneAnalysis.zones,
+        sensitivities: skinProfile?.sensitivities || [],
+        photoIncluded: data.scan.photoRetained,
+        photoDataUrl: data.scan.photoDataUrl,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not export PDF report right now.';
+      setPdfError(msg);
+      Alert.alert('PDF Export Error', msg);
+    } finally {
+      setSharingPdf(false);
+    }
   }
 
   if (loading) return <LoadingState message="Loading scan results..." />;
   if (error || !data) return <ErrorState message={error || 'Scan not found'} onRetry={loadScan} />;
 
   const { scan, metrics, zoneAnalysis } = data;
-  const activeZone = zoneAnalysis.zones.find((z) => z.zone === selectedRegion);
+  const availableRegionChips = REGION_CHIPS.filter((chip) =>
+    zoneAnalysis.zones.some((z) => z.zone === chip.key)
+  );
+  const effectiveRegion = availableRegionChips.some((c) => c.key === selectedRegion)
+    ? selectedRegion
+    : availableRegionChips[0]?.key || selectedRegion;
+  const activeZone = zoneAnalysis.zones.find((z) => z.zone === effectiveRegion);
   const gridValues = scan.heatmapGrid ? scan.heatmapGrid[heatmapMode] : [];
+  const hasRetainedPhoto = Boolean(scan.photoRetained && scan.photoDataUrl);
+  const confStyle = scan.confidence ? getConfidenceStyle(scan.confidence.level) : null;
+  const useCroppedFace = !showPhotoLayer || !hasRetainedPhoto;
 
   return (
     <ScrollView
@@ -191,9 +208,26 @@ export default function ScanResultsScreen() {
       {/* Overall Score & Radar Chart (SCAN-6) */}
       <Card style={styles.heroCard}>
         <Text style={styles.dateLabel}>
-          {new Date(scan.createdAt).toLocaleDateString()} • Algorithm v{scan.algorithmVersion}
+          {new Date(scan.createdAt).toLocaleDateString()} • {scan.algorithmVersion}
         </Text>
         <Text style={styles.overallScore}>{scan.overallScore} / 100</Text>
+        {scan.confidence && confStyle ? (
+          <View
+            style={[
+              styles.confBox,
+              { backgroundColor: confStyle.bg, borderColor: confStyle.border },
+            ]}
+          >
+            <Text style={[styles.confPillText, { color: confStyle.text }]}>
+              Capture Confidence: {scan.confidence.level.toUpperCase()} ({scan.confidence.score}/100)
+            </Text>
+            {scan.confidence.reasons.map((r, i) => (
+              <Text key={i} style={styles.confReasonText}>
+                • {r}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         <Text style={styles.subSummary}>
           Strongest: <Text style={{ fontFamily: FONTS.bodySemi }}>{scan.strongestMetric}</Text> •
           Focus: <Text style={{ fontFamily: FONTS.bodySemi }}>{scan.weakestMetric}</Text>
@@ -221,12 +255,33 @@ export default function ScanResultsScreen() {
             ))}
           </View>
 
+          {hasRetainedPhoto ? (
+            <View style={styles.chips}>
+              <Chip
+                label="Face Map"
+                selected={!showPhotoLayer}
+                onPress={() => setShowPhotoLayer(false)}
+              />
+              <Chip
+                label="Full Photo"
+                selected={showPhotoLayer}
+                onPress={() => setShowPhotoLayer(true)}
+              />
+            </View>
+          ) : null}
+
           <View style={styles.heatmapBox}>
-            {scan.photoRetained && scan.photoDataUrl ? (
-              <Image source={{ uri: scan.photoDataUrl }} style={styles.heatmapFace} />
+            {showPhotoLayer && hasRetainedPhoto ? (
+              <Image
+                source={{ uri: scan.photoDataUrl }}
+                style={styles.heatmapFace}
+                resizeMode="stretch"
+              />
             ) : (
               <View style={[styles.heatmapFace, styles.silhouetteFace]}>
-                <Text style={styles.silhouetteText}>Face Silhouette</Text>
+                <Text style={styles.silhouetteText}>
+                  {scan.faceOvalPolygon ? '' : 'Face Silhouette'}
+                </Text>
               </View>
             )}
             <HeatmapOverlayGrid
@@ -235,6 +290,9 @@ export default function ScanResultsScreen() {
               values={gridValues}
               mode={heatmapMode}
               size={220}
+              heatmapFaceMask={scan.heatmapFaceMask}
+              faceOvalPolygon={scan.faceOvalPolygon}
+              cropToFace={useCroppedFace}
             />
           </View>
 
@@ -244,11 +302,11 @@ export default function ScanResultsScreen() {
 
           <Text style={styles.subHeading}>Inspect Facial Region</Text>
           <View style={styles.chips}>
-            {REGION_CHIPS.map((r) => (
+            {availableRegionChips.map((r) => (
               <Chip
                 key={r.key}
                 label={r.label}
-                selected={selectedRegion === r.key}
+                selected={effectiveRegion === r.key}
                 onPress={() => setSelectedRegion(r.key)}
               />
             ))}
@@ -299,17 +357,27 @@ export default function ScanResultsScreen() {
           );
         })}
         <Text style={styles.disclaimer}>
-          Disclaimer: Scores are cosmetic estimates from an RGB image and do not measure biological
-          skin parameters or provide medical diagnosis.
+          {scan.disclaimer ||
+            'Disclaimer: Scores are cosmetic indicators from an RGB image and do not measure biological skin parameters or provide medical diagnosis.'}
         </Text>
       </Card>
+
+      {pdfError ? (
+        <Card style={styles.pdfErrorCard}>
+          <Text style={styles.pdfErrorText}>{pdfError}</Text>
+        </Card>
+      ) : null}
 
       <PrimaryButton
         title="Generate Personalized AM/PM Routine"
         onPress={handleGenerateRoutine}
         loading={generatingRoutine}
       />
-      <SecondaryButton title="Export & Share PDF Report" onPress={handleSharePdf} />
+      <SecondaryButton
+        title={sharingPdf ? 'Preparing PDF...' : 'Export & Share PDF Report'}
+        onPress={handleSharePdf}
+        disabled={sharingPdf}
+      />
     </ScrollView>
   );
 }
@@ -364,4 +432,17 @@ const styles = StyleSheet.create({
   metricBody: { gap: 4, paddingTop: 4 },
   metricText: { fontFamily: FONTS.body, fontSize: 13, lineHeight: 19, color: COLORS.textSecondary },
   disclaimer: { fontFamily: FONTS.body, fontSize: 11, color: COLORS.textSecondary, lineHeight: 16 },
+  confBox: {
+    width: '100%',
+    borderWidth: 1,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 3,
+    alignItems: 'center',
+  },
+  confPillText: { fontFamily: FONTS.bodySemi, fontSize: 12 },
+  confReasonText: { fontFamily: FONTS.body, fontSize: 11, color: COLORS.textSecondary, textAlign: 'center' },
+  pdfErrorCard: { backgroundColor: COLORS.dangerBg, borderColor: COLORS.danger },
+  pdfErrorText: { fontFamily: FONTS.bodyMedium, fontSize: 12, color: COLORS.danger },
 });

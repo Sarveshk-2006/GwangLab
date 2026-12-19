@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { apiRequest } from '../../src/api/client';
+import { AI_REQUEST_TIMEOUT_MS, apiRequest } from '../../src/api/client';
 import {
   Card,
   Chip,
@@ -21,6 +21,7 @@ import {
   SecondaryButton,
 } from '../../src/components/UI';
 import { COLORS, FONTS, RADII, SPACING } from '../../src/theme/tokens';
+import { getLocalDateKey } from '../../src/utils/dateKey';
 
 interface RoutineStep {
   order: number;
@@ -64,15 +65,14 @@ export default function RoutineScreen() {
   const [newIngredients, setNewIngredients] = useState('');
   const [newInstructions, setNewInstructions] = useState('');
 
-  const todayKey = new Date().toISOString().slice(0, 10);
-
   const loadData = useCallback(async () => {
     setError('');
+    const currentKey = getLocalDateKey();
     try {
       const [rRes, lRes, pRes] = await Promise.all([
         apiRequest<{ routines: Routine[] }>('/routines'),
-        apiRequest<{ logs: RoutineLog[] }>(`/routine-logs?from=${todayKey}&to=${todayKey}`),
-        apiRequest<{ streak: number }>('/routine-logs/progress'),
+        apiRequest<{ logs: RoutineLog[] }>(`/routine-logs?from=${currentKey}&to=${currentKey}`),
+        apiRequest<{ streak: number }>(`/routine-logs/progress?todayDateKey=${currentKey}`),
       ]);
       setRoutines(rRes.routines.filter((r) => r.isActive));
       setLogs(lRes.logs);
@@ -82,7 +82,7 @@ export default function RoutineScreen() {
     } finally {
       setLoading(false);
     }
-  }, [todayKey]);
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -99,6 +99,7 @@ export default function RoutineScreen() {
       await apiRequest('/routines/generate', {
         method: 'POST',
         body: JSON.stringify({ save: true }),
+        timeoutMs: AI_REQUEST_TIMEOUT_MS,
       });
       await loadData();
     } catch (err) {
@@ -116,7 +117,7 @@ export default function RoutineScreen() {
         method: 'POST',
         body: JSON.stringify({
           routineId: activeRoutine._id,
-          dateKey: todayKey,
+          dateKey: getLocalDateKey(),
           stepOrder,
         }),
       });

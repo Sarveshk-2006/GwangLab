@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { apiRequest } from '../src/api/client';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AI_REQUEST_TIMEOUT_MS, apiRequest } from '../src/api/client';
 import { Card, Chip, ErrorState, LoadingState, SecondaryButton } from '../src/components/UI';
 import { COLORS, FONTS, RADII, SPACING } from '../src/theme/tokens';
 
@@ -47,12 +47,19 @@ export default function IngredientsScreen() {
   }, [load]);
 
   async function toggleFavorite(id: string) {
-    const res = await apiRequest<{ isFavorite: boolean }>(`/ingredients/${id}/favorite`, {
-      method: 'POST',
-    });
-    setItems((prev) =>
-      prev.map((item) => (item._id === id ? { ...item, isFavorite: res.isFavorite } : item))
-    );
+    try {
+      const res = await apiRequest<{ isFavorite: boolean }>(`/ingredients/${id}/favorite`, {
+        method: 'POST',
+      });
+      setItems((prev) =>
+        prev.map((item) => (item._id === id ? { ...item, isFavorite: res.isFavorite } : item))
+      );
+    } catch (err) {
+      Alert.alert(
+        'Favourite Error',
+        err instanceof Error ? err.message : 'Could not update favourite right now.'
+      );
+    }
   }
 
   async function askAiFit(id: string, name: string) {
@@ -60,6 +67,7 @@ export default function IngredientsScreen() {
       const res = await apiRequest<{ explanation: string }>('/ai/ingredient-explanation', {
         method: 'POST',
         body: JSON.stringify({ ingredientName: name }),
+        timeoutMs: AI_REQUEST_TIMEOUT_MS,
       });
       setAiNote((prev) => ({ ...prev, [id]: res.explanation }));
     } catch {
