@@ -23,3 +23,11 @@ export const aiLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'AI rate limit reached. Please wait a moment before sending another request.' },
 });
+
+export const scanLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many scan requests. Please wait a few minutes before trying again.' },
+});

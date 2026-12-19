@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AppError } from '../utils/validation';
 import {
+  analyzeImageWithCv,
   checkCvServiceHealth,
   CvValidateResponse,
   validateAndExtractWithCv,
@@ -134,6 +135,182 @@ test('checkCvServiceHealth returns true on healthy 200 and false on error', asyn
   assert.equal(
     await checkCvServiceHealth({ cvServiceUrl: 'http://127.0.0.1:8001', fetchImpl: errFetch }),
     false
+  );
+});
+
+const sampleZone = (zone: string) => ({
+  zone,
+  pixelCount: 5000,
+  meanL: 62.1,
+  medianL: 62.0,
+  p90L: 66.5,
+  meanA: 11.4,
+  medianA: 11.2,
+  meanB: 15.0,
+  stdL: 3.1,
+  stdA: 1.4,
+  stdB: 1.8,
+  specularRatio: 0.04,
+  localContrast: 1.1,
+  elevatedRedRatio: 0.05,
+  luminosity: 88,
+  hydrationSebumBalance: 90,
+  poreTexture: 83,
+  toneEvenness: 84,
+  barrierRedness: 92,
+  oilinessLevel: 15,
+  rednessLevel: 8,
+  textureLevel: 17,
+  hydrationLevel: 90,
+  levels: {
+    oiliness: 'low',
+    redness: 'low',
+    texture: 'low',
+    dehydration: 'low',
+  },
+  summary: `${zone} appears visually balanced and calm.`,
+});
+
+test('analyzeImageWithCv parses completed response cleanly', async () => {
+  const payload = {
+    analysisStatus: 'completed',
+    algorithmVersion: 'kglow-mp478-lab-v2.0.0',
+    quality: SAMPLE_VALID_RESPONSE.quality,
+    confidence: SAMPLE_VALID_RESPONSE.confidence,
+    landmarkCount: 478,
+    overallScore: 87,
+    metrics: {
+      luminosity: 88,
+      hydrationSebumBalance: 90,
+      poreTexture: 83,
+      toneEvenness: 84,
+      barrierRedness: 92,
+    },
+    strongestMetric: 'Barrier Redness',
+    weakestMetric: 'Pore Texture',
+    scoringWeights: {
+      hydrationSebumBalance: 0.25,
+      luminosity: 0.22,
+      poreTexture: 0.2,
+      toneEvenness: 0.18,
+      barrierRedness: 0.15,
+    },
+    zones: {
+      tZone: sampleZone('tZone'),
+      uZone: sampleZone('uZone'),
+    },
+    tZone: sampleZone('tZone'),
+    uZone: sampleZone('uZone'),
+    heatmapGrid: {
+      rows: 12,
+      cols: 12,
+      oiliness: Array(144).fill(0.1),
+      redness: Array(144).fill(0.05),
+      texture: Array(144).fill(0.2),
+      hydration: Array(144).fill(0.8),
+    },
+    heatmapFaceMask: Array(144).fill(1),
+    faceOvalPolygon: [[0.5, 0.2], [0.6, 0.5]],
+    zonePolygons: { forehead: [[0.4, 0.25], [0.6, 0.25]] },
+    landmarksSummary: {
+      foreheadCenter: { x: 0.5, y: 0.25 },
+      noseCenter: { x: 0.5, y: 0.5 },
+      leftCheekCenter: { x: 0.62, y: 0.55 },
+      rightCheekCenter: { x: 0.38, y: 0.55 },
+      chinCenter: { x: 0.5, y: 0.78 },
+      leftUnderEye: { x: 0.6, y: 0.44 },
+      rightUnderEye: { x: 0.4, y: 0.44 },
+    },
+    observations: ['Strongest visual indicator: Barrier Redness (92/100).'],
+    processingMs: 112.4,
+    disclaimer: 'Cosmetic indicators only.',
+  };
+
+  const okFetch = (async () =>
+    new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+
+  const res = await analyzeImageWithCv(Buffer.from('fake-jpeg'), 'image/jpeg', {
+    cvServiceUrl: 'http://127.0.0.1:8001',
+    fetchImpl: okFetch,
+  });
+  assert.equal(res.analysisStatus, 'completed');
+  if (res.analysisStatus === 'completed') {
+    assert.equal(res.overallScore, 87);
+    assert.equal(res.landmarkCount, 478);
+  }
+});
+
+test('analyzeImageWithCv parses rejected_quality response cleanly', async () => {
+  const payload = {
+    analysisStatus: 'rejected_quality',
+    algorithmVersion: 'kglow-mp478-lab-v2.0.0',
+    quality: {
+      ...SAMPLE_VALID_RESPONSE.quality,
+      passed: false,
+      issues: [{ code: 'TOO_DARK', message: 'Lighting is too dark.', severity: 'error' }],
+    },
+    confidence: {
+      score: 20,
+      level: 'low',
+      reasons: ['Lighting is too dark.'],
+      components: { sharpness: 0.2, lighting: 0, headPose: 0, symmetry: 0 },
+    },
+    landmarkCount: 0,
+    metrics: null,
+    overallScore: null,
+    zones: null,
+    tZone: null,
+    uZone: null,
+    heatmapGrid: null,
+    observations: [],
+    processingMs: 14.2,
+    disclaimer: 'Cosmetic indicators only.',
+  };
+
+  const okFetch = (async () =>
+    new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+
+  const res = await analyzeImageWithCv(Buffer.from('fake-jpeg'), 'image/jpeg', {
+    cvServiceUrl: 'http://127.0.0.1:8001',
+    fetchImpl: okFetch,
+  });
+  assert.equal(res.analysisStatus, 'rejected_quality');
+  assert.equal(res.overallScore, null);
+});
+
+test('analyzeImageWithCv maps malformed JSON to 502 and unreachable to 503', async () => {
+  const badFetch = (async () =>
+    new Response(JSON.stringify({ analysisStatus: 'completed', overallScore: 'nope' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+  const downFetch = (async () => {
+    throw new TypeError('fetch failed');
+  }) as typeof fetch;
+
+  await assert.rejects(
+    () =>
+      analyzeImageWithCv(Buffer.from('bytes'), 'image/jpeg', {
+        cvServiceUrl: 'http://127.0.0.1:8001',
+        fetchImpl: badFetch,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.statusCode === 502 && err.code === 'CV_BAD_RESPONSE'
+  );
+  await assert.rejects(
+    () =>
+      analyzeImageWithCv(Buffer.from('bytes'), 'image/jpeg', {
+        cvServiceUrl: 'http://127.0.0.1:8001',
+        fetchImpl: downFetch,
+      }),
+    (err: unknown) =>
+      err instanceof AppError && err.statusCode === 503 && err.code === 'CV_SERVICE_UNAVAILABLE'
   );
 });
 

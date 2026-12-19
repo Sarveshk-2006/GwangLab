@@ -36,9 +36,10 @@ cd cv-service
 ```
 
 Endpoints:
-- `GET /health` — MediaPipe/OpenCV versions, model load status, expected min landmarks (`468`), SHA-256 prefix (always unauthenticated; leaks no secrets).
-- `POST /v1/validate-and-extract` — primary Express-bridge endpoint; multipart `file` upload (`image/jpeg`, `image/png`, `image/webp`, max `10 MB`); returns `landmarkCount`, `quality`, `confidence`, `zones`, `tZone`, `uZone`, `processingMs`.
-- `POST /analyze/poc` — same pipeline plus `note` field for PoC inspection.
+- `GET /health` — MediaPipe/OpenCV versions, `algorithmVersion` (`kglow-mp478-lab-v2.0.0`), model load status, expected min landmarks (`468`), SHA-256 prefix (always unauthenticated; leaks no secrets).
+- `POST /v1/validate-and-extract` — quality & landmark gate only; multipart `file` upload (`image/jpeg`, `image/png`, `image/webp`, max `10 MB`); returns `landmarkCount`, `quality`, `confidence`, `zones`, `tZone`, `uZone`, `processingMs`.
+- `POST /v1/analyze` — full Phase 6 pipeline (`kglow-mp478-lab-v2.0.0`). On failed quality (`passed=False` or `<40 px` core zone), returns HTTP `200` with `analysisStatus: "rejected_quality"` and `null` scores/heatmaps. On success, returns `analysisStatus: "completed"`, `overallScore`, 5 skin-tone-fair CIE `L*a*b*` `metrics`, `scoringWeights`, `zones`, `tZone`, `uZone`, `heatmapGrid` (`12×12`, `0..1`), `heatmapFaceMask`, `faceOvalPolygon`, `zonePolygons`, `landmarksSummary`, `observations`, and cosmetic `disclaimer`. See [`documentation/SKIN_ANALYSIS_FORMULAS.md`](../documentation/SKIN_ANALYSIS_FORMULAS.md).
+- `POST /analyze/poc` — legacy PoC inspection endpoint (`validate-and-extract` + `note`).
 
 ### Optional Internal Authentication
 Set `CV_SERVICE_API_KEY` to require matching `X-CV-Service-Key` header (constant-time `hmac.compare_digest`) on `/v1/validate-and-extract` and `/analyze/poc`. When unset (local loopback dev), requests are accepted without a key.

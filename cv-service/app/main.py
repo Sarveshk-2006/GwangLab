@@ -1,4 +1,4 @@
-"""GwangLab Phase 5 MediaPipe Face Landmarker Service (FastAPI).
+"""GwangLab Phase 6 MediaPipe Face Landmarker & CIE L*a*b* Scoring Service (FastAPI).
 
 Processes uploaded images strictly in memory — zero disk persistence, zero DB, zero Gemini.
 Optional internal authentication via `CV_SERVICE_API_KEY` (`X-CV-Service-Key` header).
@@ -6,8 +6,8 @@ Optional internal authentication via `CV_SERVICE_API_KEY` (`X-CV-Service-Key` he
 
 from __future__ import annotations
 
-import hmac
 import hashlib
+import hmac
 import io
 import os
 import time
@@ -24,7 +24,14 @@ from mediapipe.tasks.python import vision as mp_vision
 from PIL import Image, ImageOps
 
 from app.confidence import compute_confidence
+from app.heatmaps import build_landmarks_summary, generate_polygon_heatmaps
 from app.quality import evaluate_quality
+from app.scoring import (
+    ALGORITHM_VERSION,
+    DISCLAIMER,
+    InsufficientPixelsError,
+    analyze_skin_zones,
+)
 from app.zones import ZONE_GROUPS, extract_zone_masks
 
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "face_landmarker.task"
@@ -78,8 +85,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="GwangLab CV Service (Phase 5)",
-    version="0.2.0",
+    title="GwangLab CV Service (Phase 6)",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -100,7 +107,7 @@ def decode_image_in_memory(raw_bytes: bytes) -> np.ndarray:
         return bgr
 
 
-async def _run_validation_pipeline(file: UploadFile) -> Dict[str, Any]:
+async def _read_and_detect(file: UploadFile) -> Dict[str, Any]:
     if _landmarker is None:
         raise HTTPException(status_code=503, detail="FaceLandmarker model is not loaded.")
 
@@ -132,10 +139,10 @@ async def _run_validation_pipeline(file: UploadFile) -> Dict[str, Any]:
     transform_matrices = result.facial_transformation_matrixes or []
 
     landmark_count = 0
-    zones_payload: Dict[str, Any] = {}
+    face_oval_res = None
+    zone_results = {}
     zone_pixel_counts: Dict[str, int] = {}
-    face_oval_mask: Optional[np.ndarray] = None
-    face_bbox = None
+    zones_meta: Dict[str, Any] = {}
     t_zone_summary: Dict[str, Any] = {"members": ZONE_GROUPS["tZone"], "totalPixelCount": 0}
     u_zone_summary: Dict[str, Any] = {"members": ZONE_GROUPS["uZone"], "totalPixelCount": 0}
 
@@ -143,17 +150,15 @@ async def _run_validation_pipeline(file: UploadFile) -> Dict[str, Any]:
         landmarks = face_landmarks_list[0]
         landmark_count = len(landmarks)
         face_oval_res, zone_results, _ = extract_zone_masks(landmarks, width, height)
-        face_oval_mask = face_oval_res.mask
-        face_bbox = face_oval_res.bbox
 
-        zones_payload["faceOval"] = {
+        zones_meta["faceOval"] = {
             "pixelCount": face_oval_res.pixel_count,
             "bbox": list(face_oval_res.bbox),
             "polygonNorm": face_oval_res.polygon_norm,
         }
         for name, zr in zone_results.items():
             zone_pixel_counts[name] = zr.pixel_count
-            zones_payload[name] = {
+            zones_meta[name] = {
                 "pixelCount": zr.pixel_count,
                 "bbox": list(zr.bbox),
                 "polygonNorm": zr.polygon_norm,
@@ -172,20 +177,25 @@ async def _run_validation_pipeline(file: UploadFile) -> Dict[str, Any]:
         image_bgr=image_bgr,
         face_landmarks_list=face_landmarks_list,
         transform_matrices=transform_matrices,
-        face_oval_mask=face_oval_mask,
-        face_bbox=face_bbox,
+        face_oval_mask=face_oval_res.mask if face_oval_res is not None else None,
+        face_bbox=face_oval_res.bbox if face_oval_res is not None else None,
     )
     confidence = compute_confidence(quality, zone_pixel_counts)
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     return {
-        "landmarkCount": landmark_count,
+        "t0": t0,
+        "width": width,
+        "height": height,
+        "image_bgr": image_bgr,
+        "face_landmarks_list": face_landmarks_list,
+        "landmark_count": landmark_count,
+        "face_oval_res": face_oval_res,
+        "zone_results": zone_results,
+        "zones_meta": zones_meta,
+        "t_zone_summary": t_zone_summary,
+        "u_zone_summary": u_zone_summary,
         "quality": quality,
         "confidence": confidence,
-        "zones": zones_payload,
-        "tZone": t_zone_summary,
-        "uZone": u_zone_summary,
-        "processingMs": elapsed_ms,
     }
 
 
@@ -195,6 +205,7 @@ def health() -> Dict[str, Any]:
         "status": "ok" if _landmarker is not None else "unavailable",
         "mediapipeVersion": mp.__version__,
         "opencvVersion": cv2.__version__,
+        "algorithmVersion": ALGORITHM_VERSION,
         "modelLoaded": _landmarker is not None,
         "expectedMinLandmarks": 468,
         "modelSha256Prefix": _model_sha256_prefix,
@@ -207,7 +218,116 @@ async def validate_and_extract(
     x_cv_service_key: Optional[str] = Header(default=None, alias="X-CV-Service-Key"),
 ) -> Dict[str, Any]:
     _verify_service_key(x_cv_service_key)
-    return await _run_validation_pipeline(file)
+    ctx = await _read_and_detect(file)
+    elapsed_ms = round((time.perf_counter() - ctx["t0"]) * 1000.0, 2)
+    return {
+        "landmarkCount": ctx["landmark_count"],
+        "quality": ctx["quality"],
+        "confidence": ctx["confidence"],
+        "zones": ctx["zones_meta"],
+        "tZone": ctx["t_zone_summary"],
+        "uZone": ctx["u_zone_summary"],
+        "processingMs": elapsed_ms,
+    }
+
+
+@app.post("/v1/analyze")
+async def analyze(
+    file: UploadFile = File(...),
+    x_cv_service_key: Optional[str] = Header(default=None, alias="X-CV-Service-Key"),
+) -> Dict[str, Any]:
+    _verify_service_key(x_cv_service_key)
+    ctx = await _read_and_detect(file)
+    quality = ctx["quality"]
+    confidence = ctx["confidence"]
+
+    def _rejected(extra_issue: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+        if extra_issue is not None:
+            quality["issues"].append(extra_issue)
+            quality["passed"] = False
+            confidence["score"] = min(confidence["score"], 40)
+            confidence["level"] = "low"
+            confidence["reasons"].append(extra_issue["message"])
+        elapsed_ms = round((time.perf_counter() - ctx["t0"]) * 1000.0, 2)
+        return {
+            "analysisStatus": "rejected_quality",
+            "algorithmVersion": ALGORITHM_VERSION,
+            "quality": quality,
+            "confidence": confidence,
+            "landmarkCount": ctx["landmark_count"],
+            "metrics": None,
+            "overallScore": None,
+            "zones": None,
+            "tZone": None,
+            "uZone": None,
+            "heatmapGrid": None,
+            "observations": [],
+            "processingMs": elapsed_ms,
+            "disclaimer": DISCLAIMER,
+        }
+
+    if not quality["passed"] or ctx["face_oval_res"] is None:
+        return _rejected()
+
+    try:
+        analysis = analyze_skin_zones(
+            image_bgr=ctx["image_bgr"],
+            face_oval_res=ctx["face_oval_res"],
+            zone_results=ctx["zone_results"],
+        )
+    except InsufficientPixelsError as exc:
+        return _rejected(
+            {
+                "code": "INSUFFICIENT_ZONE_PIXELS",
+                "message": str(exc),
+                "severity": "error",
+            }
+        )
+
+    hm = generate_polygon_heatmaps(
+        lab_f32=analysis["_lab_f32"],
+        grad_map=analysis["_grad_map"],
+        face_oval_mask=analysis["_oval_eroded"],
+        face_median_a=analysis["_face_median_a"],
+        face_median_chroma=analysis["_face_median_chroma"],
+    )
+    landmarks_summary = build_landmarks_summary(
+        landmarks=ctx["face_landmarks_list"][0],
+        face_oval_res=ctx["face_oval_res"],
+        zone_results=ctx["zone_results"],
+        width=ctx["width"],
+        height=ctx["height"],
+    )
+
+    zone_polygons = {
+        name: zr.polygon_norm
+        for name, zr in ctx["zone_results"].items()
+    }
+    elapsed_ms = round((time.perf_counter() - ctx["t0"]) * 1000.0, 2)
+
+    return {
+        "analysisStatus": "completed",
+        "algorithmVersion": analysis["algorithmVersion"],
+        "quality": quality,
+        "confidence": confidence,
+        "landmarkCount": ctx["landmark_count"],
+        "overallScore": analysis["overallScore"],
+        "metrics": analysis["metrics"],
+        "strongestMetric": analysis["strongestMetric"],
+        "weakestMetric": analysis["weakestMetric"],
+        "scoringWeights": analysis["scoringWeights"],
+        "zones": analysis["zones"],
+        "tZone": analysis["zones"]["tZone"],
+        "uZone": analysis["zones"]["uZone"],
+        "heatmapGrid": hm["heatmapGrid"],
+        "heatmapFaceMask": hm["heatmapFaceMask"],
+        "faceOvalPolygon": ctx["face_oval_res"].polygon_norm,
+        "zonePolygons": zone_polygons,
+        "landmarksSummary": landmarks_summary,
+        "observations": analysis["observations"],
+        "processingMs": elapsed_ms,
+        "disclaimer": analysis["disclaimer"],
+    }
 
 
 @app.post("/analyze/poc")
@@ -216,6 +336,15 @@ async def analyze_poc(
     x_cv_service_key: Optional[str] = Header(default=None, alias="X-CV-Service-Key"),
 ) -> Dict[str, Any]:
     _verify_service_key(x_cv_service_key)
-    payload = await _run_validation_pipeline(file)
-    payload["note"] = "PoC only — cosmetic landmark/quality pipeline; no skin scoring yet"
-    return payload
+    ctx = await _read_and_detect(file)
+    elapsed_ms = round((time.perf_counter() - ctx["t0"]) * 1000.0, 2)
+    return {
+        "landmarkCount": ctx["landmark_count"],
+        "quality": ctx["quality"],
+        "confidence": ctx["confidence"],
+        "zones": ctx["zones_meta"],
+        "tZone": ctx["t_zone_summary"],
+        "uZone": ctx["u_zone_summary"],
+        "processingMs": elapsed_ms,
+        "note": "PoC only — cosmetic landmark/quality pipeline; no skin scoring yet",
+    }

@@ -141,8 +141,8 @@ def compute_confidence(
         if not reasons:
             reasons.append("Image did not pass quality validation.")
     else:
-        has_mild_turn = any(issue.get("code") == "MILD_HEAD_TURN" for issue in issues)
-        if has_mild_turn or (cheek_ratio < ASYMMETRIC_CHEEK_CAP_RATIO and cheek_ratio > 0):
+        has_warning = any(issue.get("severity") == "warning" for issue in issues)
+        if has_warning or (cheek_ratio < ASYMMETRIC_CHEEK_CAP_RATIO and cheek_ratio > 0):
             score = min(score, WARNING_QUALITY_SCORE_CAP)
         for issue in issues:
             if issue.get("severity") == "warning" and issue.get("message"):

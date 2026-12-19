@@ -47,6 +47,11 @@ export interface ISkinScan extends Document {
     texture: number[];
     hydration: number[];
   };
+  heatmapFaceMask?: number[];
+  faceOvalPolygon?: number[][];
+  zonePolygons?: Record<string, number[][]>;
+  scoringWeights?: Record<string, number>;
+  disclaimer?: string;
   landmarksSummary?: {
     foreheadCenter: { x: number; y: number };
     noseCenter: { x: number; y: number };
@@ -116,6 +121,11 @@ const skinScanSchema = new Schema<ISkinScan>(
       texture: { type: [Number] },
       hydration: { type: [Number] },
     },
+    heatmapFaceMask: { type: [Number], default: undefined },
+    faceOvalPolygon: { type: [[Number]], default: undefined },
+    zonePolygons: { type: Schema.Types.Mixed },
+    scoringWeights: { type: Schema.Types.Mixed },
+    disclaimer: { type: String },
     landmarksSummary: {
       foreheadCenter: pointSchema,
       noseCenter: pointSchema,

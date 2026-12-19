@@ -1,7 +1,20 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
+export type ZoneName =
+  | 'tZone'
+  | 'uZone'
+  | 'underEye'
+  | 'underEyeLeft'
+  | 'underEyeRight'
+  | 'forehead'
+  | 'nose'
+  | 'leftCheek'
+  | 'rightCheek'
+  | 'chin';
+
 export interface IZoneDetail {
-  zone: 'tZone' | 'uZone' | 'underEye' | 'forehead' | 'nose' | 'leftCheek' | 'rightCheek' | 'chin';
+  zone: ZoneName;
+  pixelCount?: number;
   meanL: number;
   meanA: number;
   meanB: number;
@@ -14,6 +27,12 @@ export interface IZoneDetail {
   rednessLevel: number;
   textureLevel: number;
   hydrationLevel: number;
+  levels?: {
+    oiliness: 'low' | 'moderate' | 'elevated';
+    redness: 'low' | 'moderate' | 'elevated';
+    texture: 'low' | 'moderate' | 'elevated';
+    dehydration: 'low' | 'moderate' | 'elevated';
+  };
   summary: string;
 }
 
@@ -28,9 +47,21 @@ const zoneDetailSchema = new Schema<IZoneDetail>(
   {
     zone: {
       type: String,
-      enum: ['tZone', 'uZone', 'underEye', 'forehead', 'nose', 'leftCheek', 'rightCheek', 'chin'],
+      enum: [
+        'tZone',
+        'uZone',
+        'underEye',
+        'underEyeLeft',
+        'underEyeRight',
+        'forehead',
+        'nose',
+        'leftCheek',
+        'rightCheek',
+        'chin',
+      ],
       required: true,
     },
+    pixelCount: { type: Number },
     meanL: { type: Number, required: true },
     meanA: { type: Number, required: true },
     meanB: { type: Number, required: true },
@@ -43,6 +74,12 @@ const zoneDetailSchema = new Schema<IZoneDetail>(
     rednessLevel: { type: Number, required: true },
     textureLevel: { type: Number, required: true },
     hydrationLevel: { type: Number, required: true },
+    levels: {
+      oiliness: { type: String, enum: ['low', 'moderate', 'elevated'] },
+      redness: { type: String, enum: ['low', 'moderate', 'elevated'] },
+      texture: { type: String, enum: ['low', 'moderate', 'elevated'] },
+      dehydration: { type: String, enum: ['low', 'moderate', 'elevated'] },
+    },
     summary: { type: String, required: true },
   },
   { _id: false }

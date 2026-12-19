@@ -8,6 +8,7 @@ export interface ISkinMetrics extends Document {
   poreTexture: number;
   toneEvenness: number;
   barrierRedness: number;
+  overallScore?: number;
   createdAt: Date;
 }
 
@@ -20,6 +21,7 @@ const skinMetricsSchema = new Schema<ISkinMetrics>(
     poreTexture: { type: Number, required: true, min: 0, max: 100 },
     toneEvenness: { type: Number, required: true, min: 0, max: 100 },
     barrierRedness: { type: Number, required: true, min: 0, max: 100 },
+    overallScore: { type: Number, min: 0, max: 100 },
   },
   { timestamps: true, collection: 'skin_metrics' }
 );
