@@ -1,4 +1,3 @@
-import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
@@ -16,6 +15,13 @@ import { apiRequest } from '../src/api/client';
 import { Card, PrimaryButton, SecondaryButton } from '../src/components/UI';
 import { useAuth } from '../src/context/AuthContext';
 import { COLORS, FONTS, RADII, SPACING } from '../src/theme/tokens';
+import {
+  cancelGwangLabNotifications,
+  parseTimeHHMM,
+  syncNotificationSchedules,
+} from '../src/utils/notifications';
+
+const STRICT_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -37,6 +43,7 @@ export default function SettingsScreen() {
   const [pmTime, setPmTime] = useState('21:30');
   const [completionNudgeEnabled, setCompletionNudgeEnabled] = useState(false);
   const [weeklySummaryEnabled, setWeeklySummaryEnabled] = useState(false);
+  const [scheduleStatus, setScheduleStatus] = useState('');
 
   useEffect(() => {
     apiRequest<{
@@ -106,44 +113,72 @@ export default function SettingsScreen() {
   }
 
   async function handleSaveNotifications() {
+    const cleanAm = amTime.trim();
+    const cleanPm = pmTime.trim();
+    if (amEnabled && !STRICT_HHMM_RE.test(cleanAm)) {
+      Alert.alert('Invalid Time', 'Enter Morning time in 24-hour HH:MM format (e.g., 08:00).');
+      return;
+    }
+    if (pmEnabled && !STRICT_HHMM_RE.test(cleanPm)) {
+      Alert.alert('Invalid Time', 'Enter Evening time in 24-hour HH:MM format (e.g., 21:30).');
+      return;
+    }
+
+    const safeAm = STRICT_HHMM_RE.test(cleanAm)
+      ? cleanAm
+      : (() => {
+          const p = parseTimeHHMM(cleanAm, { hour: 8, minute: 0 });
+          return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
+        })();
+    const safePm = STRICT_HHMM_RE.test(cleanPm)
+      ? cleanPm
+      : (() => {
+          const p = parseTimeHHMM(cleanPm, { hour: 21, minute: 30 });
+          return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
+        })();
+
     setSavingNotifications(true);
     try {
-      if ((amEnabled || pmEnabled || completionNudgeEnabled || weeklySummaryEnabled) && Platform.OS !== 'web') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        if (status !== 'granted') {
-          Alert.alert('Permission Needed', 'Enable notifications in device settings to receive reminders.');
-        } else {
-          await Notifications.cancelAllScheduledNotificationsAsync();
-          const scheduleDaily = async (hhmm: string, title: string, body: string) => {
-            const [h, m] = hhmm.split(':').map(Number);
-            if (Number.isFinite(h) && Number.isFinite(m)) {
-              await Notifications.scheduleNotificationAsync({
-                content: { title, body },
-                trigger: {
-                  type: Notifications.SchedulableTriggerInputTypes.DAILY,
-                  hour: h,
-                  minute: m,
-                },
-              });
-            }
-          };
-          if (amEnabled) await scheduleDaily(amTime, 'GwangLab Morning Routine', 'Time for your AM Protect steps!');
-          if (pmEnabled) await scheduleDaily(pmTime, 'GwangLab Evening Routine', 'Time for your PM Repair steps!');
-        }
-      }
-
       await apiRequest('/notifications/preferences', {
         method: 'PUT',
         body: JSON.stringify({
           amEnabled,
-          amTime,
+          amTime: safeAm,
           pmEnabled,
-          pmTime,
+          pmTime: safePm,
           completionNudgeEnabled,
           weeklySummaryEnabled,
         }),
       });
-      Alert.alert('Saved', 'Notification preferences updated.');
+
+      const result = await syncNotificationSchedules({
+        morningEnabled: amEnabled,
+        morningTime: safeAm,
+        eveningEnabled: pmEnabled,
+        eveningTime: safePm,
+        completionNudgeEnabled,
+        weeklySummaryEnabled,
+        weeklySummaryDay: 'Sunday',
+      });
+
+      if (result.permission === 'unsupported') {
+        const msg = 'Preferences saved. Scheduled device reminders require Android or iOS.';
+        setScheduleStatus(msg);
+        Alert.alert('Saved', msg);
+      } else if (result.permission === 'denied') {
+        const msg =
+          'Preferences saved, but notification permission is denied. Enable notifications in device settings to receive reminders.';
+        setScheduleStatus(msg);
+        Alert.alert('Permission Needed', msg);
+      } else if (result.permission === 'not_needed') {
+        const msg = 'All local reminders turned off (0 scheduled).';
+        setScheduleStatus(msg);
+        Alert.alert('Saved', msg);
+      } else {
+        const msg = `${result.scheduledCount} reminder${result.scheduledCount === 1 ? '' : 's'} scheduled on this device.`;
+        setScheduleStatus(msg);
+        Alert.alert('Saved', msg);
+      }
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Could not save reminder preferences.');
     } finally {
@@ -201,6 +236,7 @@ export default function SettingsScreen() {
             setDeletingAccount(true);
             try {
               await apiRequest('/users/account', { method: 'DELETE' });
+              await cancelGwangLabNotifications().catch(() => {});
               await signOut();
               router.replace('/welcome');
             } catch (err) {
@@ -290,6 +326,12 @@ export default function SettingsScreen() {
           value={weeklySummaryEnabled}
           onChange={setWeeklySummaryEnabled}
         />
+        {Platform.OS === 'web' ? (
+          <Text style={styles.statusText}>
+            Note: Scheduled local reminders require the Android or iOS app.
+          </Text>
+        ) : null}
+        {scheduleStatus ? <Text style={styles.statusText}>{scheduleStatus}</Text> : null}
         <PrimaryButton
           title="Save Reminder Preferences"
           onPress={handleSaveNotifications}
@@ -361,4 +403,5 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   toggleLabel: { fontFamily: FONTS.bodyMedium, fontSize: 14, color: COLORS.textPrimary },
+  statusText: { fontFamily: FONTS.body, fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
 });

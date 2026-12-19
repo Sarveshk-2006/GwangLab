@@ -5,6 +5,7 @@ import {
   getStoredToken,
   setStoredToken,
 } from '../api/client';
+import { cancelGwangLabNotifications } from '../utils/notifications';
 
 export interface UserInfo {
   id: string;
@@ -113,6 +114,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await apiRequest('/auth/logout', { method: 'POST' });
     } catch {
       // ignore network error during logout
+    }
+    try {
+      await cancelGwangLabNotifications();
+    } catch {
+      // ignore notification cancellation error during logout
     }
     await clearStoredToken();
     setUser(null);

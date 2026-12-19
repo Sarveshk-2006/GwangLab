@@ -22,6 +22,7 @@ import { ActivityIndicator, Image, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { COLORS } from '../src/theme/tokens';
+import { configureNotificationHandler } from '../src/utils/notifications';
 
 SplashScreen.preventAutoHideAsync().catch(() => {
   // Ignore if splash screen was already prevented or unavailable (e.g. web)
@@ -32,6 +33,10 @@ const LOGO_SOURCE = require('../assets/images/gwanglab-logo.png');
 function SplashHandoff({ fontsReady }: { fontsReady: boolean }) {
   const { loading: authLoading } = useAuth();
   const hiddenRef = useRef(false);
+
+  useEffect(() => {
+    configureNotificationHandler();
+  }, []);
 
   useEffect(() => {
     if (hiddenRef.current) return;

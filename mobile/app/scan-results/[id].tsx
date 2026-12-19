@@ -13,7 +13,11 @@ import {
 } from '../../src/components/UI';
 import { useAuth } from '../../src/context/AuthContext';
 import { COLORS, FONTS, RADII, SPACING } from '../../src/theme/tokens';
-import { generateAndSharePdfReport } from '../../src/utils/pdfReport';
+import {
+  generateAndSharePdfReport,
+  PdfIngredientInput,
+  PdfRoutineInput,
+} from '../../src/utils/pdfReport';
 
 interface ZoneItem {
   zone: string;
@@ -26,6 +30,12 @@ interface ZoneItem {
   rednessLevel: number;
   textureLevel: number;
   hydrationLevel: number;
+  levels?: {
+    oiliness?: string;
+    redness?: string;
+    texture?: string;
+    dehydration?: string;
+  };
   summary: string;
 }
 
@@ -162,6 +172,16 @@ export default function ScanResultsScreen() {
     setPdfError('');
     setSharingPdf(true);
     try {
+      const [routinesRes, ingredientsRes] = await Promise.all([
+        apiRequest<{ routines: Array<PdfRoutineInput & { isActive?: boolean }> }>('/routines').catch(
+          () => ({ routines: [] })
+        ),
+        apiRequest<{ ingredients: PdfIngredientInput[] }>('/ingredients').catch(() => ({
+          ingredients: [],
+        })),
+      ]);
+      const activeRoutines = routinesRes.routines.filter((r) => r.isActive !== false);
+
       await generateAndSharePdfReport({
         userName: user?.name || 'GwangLab User',
         scanDate: data.scan.createdAt,
@@ -169,10 +189,14 @@ export default function ScanResultsScreen() {
         overallScore: data.scan.overallScore,
         strongestMetric: data.scan.strongestMetric,
         weakestMetric: data.scan.weakestMetric,
+        confidence: data.scan.confidence,
         metrics: data.metrics,
         observations: data.scan.observations,
         zones: data.zoneAnalysis.zones,
+        routines: activeRoutines,
+        ingredients: ingredientsRes.ingredients,
         sensitivities: skinProfile?.sensitivities || [],
+        disclaimer: data.scan.disclaimer,
         photoIncluded: data.scan.photoRetained,
         photoDataUrl: data.scan.photoDataUrl,
       });
