@@ -7,7 +7,6 @@ import {
   ImageStyle,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { GwangLabLogo } from '../src/components/homepage/GwangLabLogo';
 import { FadeInSection } from '../src/components/homepage/Interactive';
 import { useAuth } from '../src/context/AuthContext';

@@ -7,7 +7,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,6 +15,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { apiRequest } from '../../src/api/client';
 import { GwangLabLogo } from '../../src/components/homepage/GwangLabLogo';
@@ -38,7 +38,7 @@ const PERKS = [
   {
     icon: 'shield-checkmark-outline' as const,
     title: 'Privacy First',
-    desc: 'On-device analysis; photos never saved without opt-in.',
+    desc: 'Photos are never saved without your explicit opt-in.',
   },
 ];
 
@@ -65,7 +65,6 @@ export default function RegisterScreen() {
   const [ctaHovered, setCtaHovered] = useState(false);
   const [ctaActive, setCtaActive] = useState(false);
   const [googleHovered, setGoogleHovered] = useState(false);
-  const [appleHovered, setAppleHovered] = useState(false);
 
   const passwordStrength = useMemo(() => {
     if (!password) return { score: 0, label: '', color: COLORS.border };
@@ -160,13 +159,6 @@ export default function RegisterScreen() {
     }
   }
 
-  function handleAppleSignUp() {
-    setError('');
-    setInfoMsg(
-      'Sign up with Apple is available on iOS builds once Apple Developer credentials are configured.'
-    );
-  }
-
   return (
     <SafeAreaView style={styles.safe}>
       {/* Soft pastel pink & peach ambient background */}
@@ -259,63 +251,44 @@ export default function RegisterScreen() {
                     </Text>
                   </View>
 
-                  {/* Social Sign-Up Options at Top for Quick Onboarding */}
-                  <View style={styles.socialRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Sign up with Google"
-                      onPress={handleGoogleSignUp}
-                      disabled={googleLoading}
-                      onHoverIn={() => setGoogleHovered(true)}
-                      onHoverOut={() => setGoogleHovered(false)}
-                      style={[
-                        styles.socialBtn,
-                        Platform.OS === 'web'
-                          ? ({
+                  {/* Web-only Google Sign-Up Option */}
+                  {Platform.OS === 'web' && googleEnabled ? (
+                    <>
+                      <View style={styles.socialRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Sign up with Google"
+                          onPress={handleGoogleSignUp}
+                          disabled={googleLoading}
+                          onHoverIn={() => setGoogleHovered(true)}
+                          onHoverOut={() => setGoogleHovered(false)}
+                          style={[
+                            styles.socialBtn,
+                            {
                               transition: 'background-color 200ms ease, border-color 200ms ease',
                               cursor: 'pointer',
-                            } as unknown as ViewStyle)
-                          : undefined,
-                        googleHovered && styles.socialBtnHover,
-                      ]}
-                    >
-                      {googleLoading ? (
-                        <ActivityIndicator size="small" color={COLORS.deepAccent} />
-                      ) : (
-                        <>
-                          <GoogleIcon />
-                          <Text style={styles.socialBtnText}>Google</Text>
-                        </>
-                      )}
-                    </Pressable>
+                            } as unknown as ViewStyle,
+                            googleHovered && styles.socialBtnHover,
+                          ]}
+                        >
+                          {googleLoading ? (
+                            <ActivityIndicator size="small" color={COLORS.deepAccent} />
+                          ) : (
+                            <>
+                              <GoogleIcon />
+                              <Text style={styles.socialBtnText}>Sign up with Google</Text>
+                            </>
+                          )}
+                        </Pressable>
+                      </View>
 
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Sign up with Apple"
-                      onPress={handleAppleSignUp}
-                      onHoverIn={() => setAppleHovered(true)}
-                      onHoverOut={() => setAppleHovered(false)}
-                      style={[
-                        styles.socialBtn,
-                        Platform.OS === 'web'
-                          ? ({
-                              transition: 'background-color 200ms ease, border-color 200ms ease',
-                              cursor: 'pointer',
-                            } as unknown as ViewStyle)
-                          : undefined,
-                        appleHovered && styles.socialBtnHover,
-                      ]}
-                    >
-                      <Ionicons name="logo-apple" size={18} color={COLORS.textPrimary} />
-                      <Text style={styles.socialBtnText}>Apple</Text>
-                    </Pressable>
-                  </View>
-
-                  <View style={styles.dividerRow}>
-                    <View style={styles.dividerLine} />
-                    <Text style={styles.dividerLabel}>or sign up with email</Text>
-                    <View style={styles.dividerLine} />
-                  </View>
+                      <View style={styles.dividerRow}>
+                        <View style={styles.dividerLine} />
+                        <Text style={styles.dividerLabel}>or sign up with email</Text>
+                        <View style={styles.dividerLine} />
+                      </View>
+                    </>
+                  ) : null}
 
                   {error ? (
                     <View style={styles.errorBox}>

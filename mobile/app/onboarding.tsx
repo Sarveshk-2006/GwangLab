@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { apiRequest } from '../src/api/client';
 import { Card, Chip, PrimaryButton, SecondaryButton } from '../src/components/UI';
@@ -16,7 +16,9 @@ const COMPLEXITIES = ['Minimal (3–4 steps)', 'Balanced (4–5 steps)', 'Detail
 
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { user, setSkinProfile } = useAuth();
+  const { user, skinProfile, setSkinProfile } = useAuth();
+  const isEditing = Boolean(skinProfile?.onboardingCompleted);
+  const prefilledRef = useRef(false);
   const [step, setStep] = useState(1);
   const totalSteps = 5;
 
@@ -31,6 +33,23 @@ export default function OnboardingScreen() {
   const [cameraConsent, setCameraConsent] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!skinProfile || prefilledRef.current) return;
+    prefilledRef.current = true;
+    if (skinProfile.ageRange) setAgeRange(skinProfile.ageRange);
+    if (skinProfile.skinType) setSkinType(skinProfile.skinType);
+    if (skinProfile.concerns?.length) setConcerns(skinProfile.concerns);
+    if (skinProfile.sensitivities?.length) {
+      setSensitivities(skinProfile.sensitivities);
+    } else if (skinProfile.onboardingCompleted) {
+      setSensitivities(['None']);
+    }
+    if (skinProfile.currentRoutine) setCurrentRoutine(skinProfile.currentRoutine);
+    if (skinProfile.goals?.length) setGoals(skinProfile.goals);
+    if (skinProfile.budget) setBudget(skinProfile.budget);
+    if (skinProfile.routineComplexity) setRoutineComplexity(skinProfile.routineComplexity);
+  }, [skinProfile]);
 
   function toggleItem(list: string[], setList: (v: string[]) => void, item: string) {
     if (item === 'None') {
@@ -74,7 +93,15 @@ export default function OnboardingScreen() {
       });
 
       setSkinProfile(profileRes.skinProfile);
-      router.replace('/(tabs)/home');
+      if (isEditing) {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace('/(tabs)/profile');
+        }
+      } else {
+        router.replace('/(tabs)/home');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save profile');
     } finally {
@@ -101,10 +128,13 @@ export default function OnboardingScreen() {
 
       {step === 1 && (
         <Card style={styles.card}>
-          <Text style={styles.heading}>Hello {user?.name || 'there'}</Text>
+          <Text style={styles.heading}>
+            {isEditing ? 'Update Skin Profile' : `Hello ${user?.name || 'there'}`}
+          </Text>
           <Text style={styles.desc}>
-            Tell us a little about your skin so we can tailor your insights and routines. Optional
-            questions can be skipped.
+            {isEditing
+              ? 'Adjust your preferences anytime — routines and product matches update right away.'
+              : 'Tell us a little about your skin so we can tailor your insights and routines. Optional questions can be skipped.'}
           </Text>
           <Text style={styles.label}>Age Range (Optional)</Text>
           <View style={styles.chips}>
@@ -205,7 +235,7 @@ export default function OnboardingScreen() {
         <Card style={styles.card}>
           <Text style={styles.heading}>Camera & Privacy Consent</Text>
           <Text style={styles.desc}>
-            • Skin analysis runs on your device.{'\n'}
+            • Skin analysis runs securely on GwangLab&apos;s server.{'\n'}
             • Photos are NOT saved unless you explicitly opt in after each scan.{'\n'}
             • Only your skin profile, scores, and questions (never raw photos) are sent to Google
             Gemini when you use AI features.{'\n'}
@@ -213,7 +243,7 @@ export default function OnboardingScreen() {
           </Text>
           <View style={styles.chips}>
             <Chip
-              label="I consent to on-device facial analysis"
+              label="I consent to facial image analysis"
               selected={cameraConsent}
               onPress={() => setCameraConsent(true)}
             />
@@ -251,7 +281,7 @@ export default function OnboardingScreen() {
           </>
         ) : (
           <PrimaryButton
-            title="Finish & Go Home"
+            title={isEditing ? 'Save Changes' : 'Finish & Go Home'}
             onPress={handleComplete}
             loading={loading}
             style={{ flex: 1.5 }}

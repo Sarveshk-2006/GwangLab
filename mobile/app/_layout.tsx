@@ -15,14 +15,51 @@ import {
 } from '@expo-google-fonts/poppins';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, Image, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { AuthProvider } from '../src/context/AuthContext';
+import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { COLORS } from '../src/theme/tokens';
 
+SplashScreen.preventAutoHideAsync().catch(() => {
+  // Ignore if splash screen was already prevented or unavailable (e.g. web)
+});
+
 const LOGO_SOURCE = require('../assets/images/gwanglab-logo.png');
+
+function SplashHandoff({ fontsReady }: { fontsReady: boolean }) {
+  const { loading: authLoading } = useAuth();
+  const hiddenRef = useRef(false);
+
+  useEffect(() => {
+    if (hiddenRef.current) return;
+    if (!fontsReady || authLoading) return;
+
+    hiddenRef.current = true;
+    (async () => {
+      try {
+        await SplashScreen.hideAsync();
+      } catch {
+        // Ignore if native splash is already hidden
+      }
+    })();
+  }, [fontsReady, authLoading]);
+
+  // Safety guard so splash screen can never remain stuck indefinitely
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!hiddenRef.current) {
+        hiddenRef.current = true;
+        SplashScreen.hideAsync().catch(() => {});
+      }
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return null;
+}
 
 export default function RootLayout() {
   const [fontsLoaded, fontsError] = useFonts({
@@ -37,7 +74,9 @@ export default function RootLayout() {
     Inter_700Bold,
   });
 
-  if (!fontsLoaded && !fontsError) {
+  const fontsReady = Boolean(fontsLoaded || fontsError);
+
+  if (!fontsReady) {
     return (
       <View
         style={{
@@ -61,6 +100,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>
+        <SplashHandoff fontsReady={fontsReady} />
         <StatusBar style="dark" />
         <Stack
           screenOptions={{

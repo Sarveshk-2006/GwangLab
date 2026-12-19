@@ -221,6 +221,7 @@ export function HeatmapOverlayGrid({
   values,
   mode,
   size = 220,
+  height,
   heatmapFaceMask,
   faceOvalPolygon,
   cropToFace = true,
@@ -230,10 +231,12 @@ export function HeatmapOverlayGrid({
   values: number[];
   mode: 'oiliness' | 'redness' | 'texture' | 'hydration';
   size?: number;
+  height?: number;
   heatmapFaceMask?: number[];
   faceOvalPolygon?: PolygonPoint[];
   cropToFace?: boolean;
 }) {
+  const renderHeight = height ?? size;
   const isV2Masked = Boolean(heatmapFaceMask && heatmapFaceMask.length === values.length && heatmapFaceMask.length > 0);
   const normalizedPoly = (faceOvalPolygon || []).map(normalizePoint);
   const hasPoly = normalizedPoly.length >= 3;
@@ -288,8 +291,9 @@ export function HeatmapOverlayGrid({
     return (
       <Svg
         width={size}
-        height={size}
+        height={renderHeight}
         viewBox={`${vx} ${vy} ${side} ${side}`}
+        preserveAspectRatio={cropToFace ? 'xMidYMid meet' : 'none'}
         style={StyleSheet.absoluteFillObject}
       >
         {values.map((val, idx) => {
@@ -322,9 +326,9 @@ export function HeatmapOverlayGrid({
 
   // Legacy pre-v2 fallback (unmasked 0..100 values inside static oval)
   const cellW = size / cols;
-  const cellH = size / rows;
+  const cellH = renderHeight / rows;
   return (
-    <Svg width={size} height={size} style={StyleSheet.absoluteFillObject}>
+    <Svg width={size} height={renderHeight} style={StyleSheet.absoluteFillObject}>
       {values.map((val, idx) => {
         const r = Math.floor(idx / cols);
         const c = idx % cols;

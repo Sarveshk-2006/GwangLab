@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { AI_REQUEST_TIMEOUT_MS, apiRequest } from '../../src/api/client';
+import { CalendarRoutineLog, RoutineCalendar } from '../../src/components/RoutineCalendar';
 import {
   Card,
   Chip,
@@ -40,18 +41,25 @@ interface Routine {
   rationale?: string;
   steps: RoutineStep[];
   isActive: boolean;
+  aiSource?: 'gemini' | 'fallback' | 'custom';
+  fallbackUsed?: boolean;
 }
 
 interface RoutineLog {
+  _id?: string;
   routineId: string;
+  period?: 'AM' | 'PM';
   dateKey: string;
   completedSteps: number[];
+  totalSteps?: number;
+  completedAll?: boolean;
 }
 
 export default function RoutineScreen() {
-  const [period, setPeriod] = useState<'AM' | 'PM'>('AM');
+  const [period, setPeriod] = useState<'AM' | 'PM' | 'TRACKER'>('AM');
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [logs, setLogs] = useState<RoutineLog[]>([]);
+  const [allLogs, setAllLogs] = useState<CalendarRoutineLog[]>([]);
   const [streak, setStreak] = useState(0);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -69,13 +77,15 @@ export default function RoutineScreen() {
     setError('');
     const currentKey = getLocalDateKey();
     try {
-      const [rRes, lRes, pRes] = await Promise.all([
+      const [rRes, lRes, allLogsRes, pRes] = await Promise.all([
         apiRequest<{ routines: Routine[] }>('/routines'),
         apiRequest<{ logs: RoutineLog[] }>(`/routine-logs?from=${currentKey}&to=${currentKey}`),
+        apiRequest<{ logs: CalendarRoutineLog[] }>('/routine-logs'),
         apiRequest<{ streak: number }>(`/routine-logs/progress?todayDateKey=${currentKey}`),
       ]);
       setRoutines(rRes.routines.filter((r) => r.isActive));
       setLogs(lRes.logs);
+      setAllLogs(allLogsRes.logs);
       setStreak(pRes.streak);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load routines');
@@ -229,12 +239,19 @@ export default function RoutineScreen() {
           selected={period === 'PM'}
           onPress={() => setPeriod('PM')}
         />
+        <Chip
+          label="Tracker"
+          selected={period === 'TRACKER'}
+          onPress={() => setPeriod('TRACKER')}
+        />
       </View>
 
       {loading ? (
         <LoadingState message="Loading routines..." />
       ) : error ? (
         <ErrorState message={error} onRetry={loadData} />
+      ) : period === 'TRACKER' ? (
+        <RoutineCalendar logs={allLogs} streak={streak} />
       ) : !activeRoutine ? (
         <EmptyState
           title={`No ${period} Routine Yet`}
@@ -245,7 +262,14 @@ export default function RoutineScreen() {
       ) : (
         <>
           <Card style={styles.rationaleCard}>
-            <Text style={styles.routineName}>{activeRoutine.name}</Text>
+            <View style={styles.rationaleHead}>
+              <Text style={styles.routineName}>{activeRoutine.name}</Text>
+              {(activeRoutine.aiSource === 'fallback' || activeRoutine.fallbackUsed) ? (
+                <View style={styles.fallbackPill}>
+                  <Text style={styles.fallbackPillText}>Standard K-Beauty guide (AI busy)</Text>
+                </View>
+              ) : null}
+            </View>
             {activeRoutine.rationale ? (
               <Text style={styles.rationaleText}>{activeRoutine.rationale}</Text>
             ) : null}
@@ -305,7 +329,9 @@ export default function RoutineScreen() {
         </>
       )}
 
-      <SecondaryButton title="+ Add Custom Step" onPress={() => setModalOpen(true)} />
+      {period !== 'TRACKER' ? (
+        <SecondaryButton title="+ Add Custom Step" onPress={() => setModalOpen(true)} />
+      ) : null}
 
       <Modal visible={modalOpen} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
@@ -362,6 +388,18 @@ const styles = StyleSheet.create({
   sub: { fontFamily: FONTS.bodyMedium, fontSize: 13, color: COLORS.deepAccent },
   periodRow: { flexDirection: 'row', gap: 8 },
   rationaleCard: { backgroundColor: COLORS.blush, borderColor: '#E8C5CF', gap: 6 },
+  rationaleHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  fallbackPill: {
+    backgroundColor: COLORS.aiAccent,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  fallbackPillText: {
+    fontFamily: FONTS.bodySemi,
+    fontSize: 10,
+    color: COLORS.aiText,
+  },
   routineName: { fontFamily: FONTS.headingSemi, fontSize: 19, color: COLORS.textPrimary },
   rationaleText: { fontFamily: FONTS.body, fontSize: 13, lineHeight: 19, color: COLORS.textPrimary },
   progressText: { fontFamily: FONTS.bodySemi, fontSize: 12, color: COLORS.deepAccent },

@@ -7,7 +7,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { apiRequest } from '../../src/api/client';
 import { GwangLabLogo } from '../../src/components/homepage/GwangLabLogo';
@@ -47,7 +47,6 @@ export default function LoginScreen() {
   const [ctaHovered, setCtaHovered] = useState(false);
   const [ctaActive, setCtaActive] = useState(false);
   const [googleHovered, setGoogleHovered] = useState(false);
-  const [appleHovered, setAppleHovered] = useState(false);
   const [codeHovered, setCodeHovered] = useState(false);
 
   // Password reset state
@@ -135,13 +134,6 @@ export default function LoginScreen() {
     } finally {
       setGoogleLoading(false);
     }
-  }
-
-  function handleAppleSignIn() {
-    setError('');
-    setInfoMsg(
-      'Sign in with Apple is available on iOS builds once Apple Developer credentials are configured.'
-    );
   }
 
   async function handleSendReset() {
@@ -443,59 +435,38 @@ export default function LoginScreen() {
                       <View style={styles.dividerLine} />
                     </View>
 
-                    {/* Social & Additional Sign-In Options */}
+                    {/* Additional Sign-In & Reset Options */}
                     <View style={styles.socialStack}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Sign in with Google"
-                        onPress={handleGoogleSignIn}
-                        disabled={googleLoading}
-                        onHoverIn={() => setGoogleHovered(true)}
-                        onHoverOut={() => setGoogleHovered(false)}
-                        style={[
-                          styles.socialBtn,
-                          Platform.OS === 'web'
-                            ? ({
-                                transition:
-                                  'background-color 200ms ease, border-color 200ms ease, transform 200ms ease',
-                                cursor: 'pointer',
-                              } as unknown as ViewStyle)
-                            : undefined,
-                          googleHovered && styles.socialBtnHover,
-                        ]}
-                      >
-                        {googleLoading ? (
-                          <ActivityIndicator size="small" color={COLORS.deepAccent} />
-                        ) : (
-                          <>
-                            <GoogleIcon />
-                            <Text style={styles.socialBtnText}>Sign in with Google</Text>
-                          </>
-                        )}
-                      </Pressable>
-
-                      <View style={styles.secondaryOptionsRow}>
+                      {Platform.OS === 'web' && googleEnabled ? (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel="Sign in with Apple"
-                          onPress={handleAppleSignIn}
-                          onHoverIn={() => setAppleHovered(true)}
-                          onHoverOut={() => setAppleHovered(false)}
+                          accessibilityLabel="Sign in with Google"
+                          onPress={handleGoogleSignIn}
+                          disabled={googleLoading}
+                          onHoverIn={() => setGoogleHovered(true)}
+                          onHoverOut={() => setGoogleHovered(false)}
                           style={[
-                            styles.miniOptionBtn,
-                            Platform.OS === 'web'
-                              ? ({
-                                  transition: 'background-color 200ms ease, border-color 200ms ease',
-                                  cursor: 'pointer',
-                                } as unknown as ViewStyle)
-                              : undefined,
-                            appleHovered && styles.socialBtnHover,
+                            styles.socialBtn,
+                            {
+                              transition:
+                                'background-color 200ms ease, border-color 200ms ease, transform 200ms ease',
+                              cursor: 'pointer',
+                            } as unknown as ViewStyle,
+                            googleHovered && styles.socialBtnHover,
                           ]}
                         >
-                          <Ionicons name="logo-apple" size={18} color={COLORS.textPrimary} />
-                          <Text style={styles.miniOptionText}>Apple</Text>
+                          {googleLoading ? (
+                            <ActivityIndicator size="small" color={COLORS.deepAccent} />
+                          ) : (
+                            <>
+                              <GoogleIcon />
+                              <Text style={styles.socialBtnText}>Sign in with Google</Text>
+                            </>
+                          )}
                         </Pressable>
+                      ) : null}
 
+                      <View style={styles.secondaryOptionsRow}>
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel="Reset with Email Code"
@@ -518,7 +489,7 @@ export default function LoginScreen() {
                           ]}
                         >
                           <Ionicons name="key-outline" size={17} color={COLORS.deepAccent} />
-                          <Text style={styles.miniOptionText}>Email Code</Text>
+                          <Text style={styles.miniOptionText}>Reset with Email Code</Text>
                         </Pressable>
                       </View>
                     </View>

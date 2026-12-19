@@ -122,6 +122,7 @@ export default function ScanResultsScreen() {
   const [sharingPdf, setSharingPdf] = useState(false);
   const [pdfError, setPdfError] = useState('');
   const [showPhotoLayer, setShowPhotoLayer] = useState(false);
+  const [photoAspectRatio, setPhotoAspectRatio] = useState(3 / 4);
 
   const loadScan = useCallback(async () => {
     setError('');
@@ -199,6 +200,10 @@ export default function ScanResultsScreen() {
   const hasRetainedPhoto = Boolean(scan.photoRetained && scan.photoDataUrl);
   const confStyle = scan.confidence ? getConfidenceStyle(scan.confidence.level) : null;
   const useCroppedFace = !showPhotoLayer || !hasRetainedPhoto;
+  const heatmapWidth = 220;
+  const clampedAspect = Math.max(0.55, Math.min(1.6, photoAspectRatio || 3 / 4));
+  const heatmapHeight =
+    !useCroppedFace ? Math.round(heatmapWidth / clampedAspect) : heatmapWidth;
 
   return (
     <ScrollView
@@ -270,15 +275,26 @@ export default function ScanResultsScreen() {
             </View>
           ) : null}
 
-          <View style={styles.heatmapBox}>
+          <View
+            style={[
+              styles.heatmapBox,
+              { width: heatmapWidth, height: heatmapHeight },
+            ]}
+          >
             {showPhotoLayer && hasRetainedPhoto ? (
               <Image
                 source={{ uri: scan.photoDataUrl }}
-                style={styles.heatmapFace}
-                resizeMode="stretch"
+                style={{ width: heatmapWidth, height: heatmapHeight }}
+                resizeMode="cover"
+                onLoad={(e) => {
+                  const src = e.nativeEvent?.source;
+                  if (src && src.width > 0 && src.height > 0) {
+                    setPhotoAspectRatio(src.width / src.height);
+                  }
+                }}
               />
             ) : (
-              <View style={[styles.heatmapFace, styles.silhouetteFace]}>
+              <View style={[{ width: heatmapWidth, height: heatmapHeight }, styles.silhouetteFace]}>
                 <Text style={styles.silhouetteText}>
                   {scan.faceOvalPolygon ? '' : 'Face Silhouette'}
                 </Text>
@@ -289,7 +305,8 @@ export default function ScanResultsScreen() {
               cols={scan.heatmapGrid.cols}
               values={gridValues}
               mode={heatmapMode}
-              size={220}
+              size={heatmapWidth}
+              height={heatmapHeight}
               heatmapFaceMask={scan.heatmapFaceMask}
               faceOvalPolygon={scan.faceOvalPolygon}
               cropToFace={useCroppedFace}

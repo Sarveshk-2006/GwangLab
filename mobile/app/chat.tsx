@@ -19,6 +19,7 @@ interface ChatMsg {
   _id: string;
   role: 'user' | 'assistant';
   content: string;
+  aiSource?: 'gemini' | 'fallback';
 }
 
 const SUGGESTED_QUESTIONS = [
@@ -64,12 +65,18 @@ export default function ChatScreen() {
       const res = await apiRequest<{
         userMessage: ChatMsg;
         assistantMessage: ChatMsg;
+        aiSource?: 'gemini' | 'fallback';
+        fallbackUsed?: boolean;
       }>('/ai/chat', {
         method: 'POST',
         body: JSON.stringify({ message: msg }),
         timeoutMs: AI_REQUEST_TIMEOUT_MS,
       });
-      setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
+      const assistantMsg: ChatMsg = {
+        ...res.assistantMessage,
+        aiSource: res.aiSource ?? (res.fallbackUsed ? 'fallback' : undefined),
+      };
+      setMessages((prev) => [...prev, res.userMessage, assistantMsg]);
     } catch (err) {
       setLastFailedMsg(msg);
       setError(err instanceof Error ? err.message : 'AI assistant is temporarily unavailable');
@@ -144,6 +151,11 @@ export default function ChatScreen() {
                 m.role === 'user' ? styles.userBubble : styles.assistantBubble,
               ]}
             >
+              {m.role === 'assistant' && m.aiSource === 'fallback' ? (
+                <View style={styles.fallbackPill}>
+                  <Text style={styles.fallbackPillText}>Standard K-Beauty guide (AI busy)</Text>
+                </View>
+              ) : null}
               <Text
                 style={[
                   styles.bubbleText,
@@ -226,6 +238,15 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   bubbleText: { fontFamily: FONTS.body, fontSize: 14, lineHeight: 20, color: COLORS.textPrimary },
+  fallbackPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.aiAccent,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 6,
+  },
+  fallbackPillText: { fontFamily: FONTS.bodySemi, fontSize: 10, color: COLORS.aiText },
   inputBar: {
     flexDirection: 'row',
     alignItems: 'flex-end',

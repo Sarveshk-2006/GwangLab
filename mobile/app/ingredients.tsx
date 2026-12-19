@@ -25,7 +25,7 @@ export default function IngredientsScreen() {
   const [query, setQuery] = useState('');
   const [favOnly, setFavOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [aiNote, setAiNote] = useState<Record<string, string>>({});
+  const [aiNote, setAiNote] = useState<Record<string, { text: string; isFallback: boolean }>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -64,14 +64,27 @@ export default function IngredientsScreen() {
 
   async function askAiFit(id: string, name: string) {
     try {
-      const res = await apiRequest<{ explanation: string }>('/ai/ingredient-explanation', {
+      const res = await apiRequest<{
+        explanation: string;
+        aiSource?: 'gemini' | 'fallback';
+        fallbackUsed?: boolean;
+      }>('/ai/ingredient-explanation', {
         method: 'POST',
         body: JSON.stringify({ ingredientName: name }),
         timeoutMs: AI_REQUEST_TIMEOUT_MS,
       });
-      setAiNote((prev) => ({ ...prev, [id]: res.explanation }));
+      setAiNote((prev) => ({
+        ...prev,
+        [id]: {
+          text: res.explanation,
+          isFallback: res.aiSource === 'fallback' || res.fallbackUsed === true,
+        },
+      }));
     } catch {
-      setAiNote((prev) => ({ ...prev, [id]: 'Could not fetch personalized note right now.' }));
+      setAiNote((prev) => ({
+        ...prev,
+        [id]: { text: 'Could not fetch personalized note right now.', isFallback: true },
+      }));
     }
   }
 
@@ -149,7 +162,12 @@ export default function IngredientsScreen() {
                     style={{ backgroundColor: COLORS.aiAccent, marginTop: 6 }}
                   />
                   {aiNote[ing._id] ? (
-                    <Text style={styles.aiText}>{aiNote[ing._id]}</Text>
+                    <View style={styles.aiBox}>
+                      {aiNote[ing._id].isFallback ? (
+                        <Text style={styles.fallbackTag}>Standard K-Beauty guide (AI busy)</Text>
+                      ) : null}
+                      <Text style={styles.aiText}>{aiNote[ing._id].text}</Text>
+                    </View>
                   ) : null}
                 </View>
               )}
@@ -188,10 +206,18 @@ const styles = StyleSheet.create({
   },
   detailLine: { fontFamily: FONTS.body, fontSize: 13, lineHeight: 19, color: COLORS.textSecondary },
   bold: { fontFamily: FONTS.bodySemi, color: COLORS.textPrimary },
-  aiText: {
+  aiBox: {
     backgroundColor: COLORS.aiAccent,
     padding: 10,
     borderRadius: RADII.sm,
+    gap: 4,
+  },
+  fallbackTag: {
+    fontFamily: FONTS.bodySemi,
+    fontSize: 10,
+    color: COLORS.aiText,
+  },
+  aiText: {
     fontFamily: FONTS.body,
     fontSize: 13,
     lineHeight: 19,
