@@ -18,6 +18,8 @@ export interface ISkinRoutine extends Document {
   steps: IRoutineStep[];
   rationale?: string;
   generatedBy: 'ai' | 'custom';
+  aiSource?: 'gemini' | 'fallback' | 'custom';
+  fallbackUsed?: boolean;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -45,6 +47,8 @@ const skinRoutineSchema = new Schema<ISkinRoutine>(
     steps: { type: [routineStepSchema], default: [] },
     rationale: { type: String, trim: true },
     generatedBy: { type: String, enum: ['ai', 'custom'], default: 'custom' },
+    aiSource: { type: String, enum: ['gemini', 'fallback', 'custom'] },
+    fallbackUsed: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true, collection: 'skin_routines' }

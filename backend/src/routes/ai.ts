@@ -3,12 +3,15 @@ import { z } from 'zod';
 import { AuthRequest, requireAuth } from '../middleware/auth';
 import { aiLimiter } from '../middleware/rateLimiter';
 import { ChatHistory } from '../models/ChatHistory';
+import { Ingredient } from '../models/Ingredient';
+import { SkinScan } from '../models/SkinScan';
 import { buildUserSkincareContext } from '../services/contextService';
 import {
-  generateIngredientExplanation,
-  generateSkincareChatReply,
-  generateStructuredRoutines,
+  generateIngredientExplanationWithMeta,
+  generateSkincareChatReplyWithMeta,
+  generateStructuredRoutinesWithMeta,
 } from '../services/geminiService';
+import { assertValidObjectId, escapeRegex } from '../utils/validation';
 
 const router = Router();
 router.use(requireAuth);
@@ -46,7 +49,7 @@ router.post('/chat', aiLimiter, async (req: AuthRequest, res, next) => {
       .reverse()
       .map((h) => ({ role: h.role, content: h.content }));
 
-    const reply = await generateSkincareChatReply(message, orderedHistory, ctx);
+    const result = await generateSkincareChatReplyWithMeta(message, orderedHistory, ctx);
 
     const contextUsed = {
       hasProfile: Boolean(ctx.profile),
@@ -64,15 +67,20 @@ router.post('/chat', aiLimiter, async (req: AuthRequest, res, next) => {
       ChatHistory.create({
         userId: req.userId,
         role: 'assistant',
-        content: reply,
+        content: result.reply,
         contextUsed,
       }),
     ]);
 
+    // Preserve userMessage/assistantMessage keys required by mobile/app/chat.tsx
     res.json({
       userMessage: userDoc,
       assistantMessage: assistantDoc,
+      reply: result.reply,
       contextUsed,
+      aiSource: result.aiSource,
+      fallbackUsed: result.fallbackUsed,
+      disclaimer: result.disclaimer,
     });
   } catch (err) {
     next(err);
@@ -81,9 +89,24 @@ router.post('/chat', aiLimiter, async (req: AuthRequest, res, next) => {
 
 router.post('/generate-routine', aiLimiter, async (req: AuthRequest, res, next) => {
   try {
-    const ctx = await buildUserSkincareContext(req.userId!);
-    const generated = await generateStructuredRoutines(ctx);
-    res.json({ generated });
+    const { scanId } = z.object({ scanId: z.string().optional() }).parse(req.body || {});
+    if (scanId !== undefined) {
+      assertValidObjectId(scanId, 'scanId');
+      const ownsScan = await SkinScan.exists({ _id: scanId, userId: req.userId });
+      if (!ownsScan) {
+        res.status(404).json({ error: 'Scan not found' });
+        return;
+      }
+    }
+
+    const ctx = await buildUserSkincareContext(req.userId!, { scanId });
+    const result = await generateStructuredRoutinesWithMeta(ctx);
+    res.json({
+      generated: result.routines,
+      aiSource: result.aiSource,
+      fallbackUsed: result.fallbackUsed,
+      disclaimer: result.disclaimer,
+    });
   } catch (err) {
     next(err);
   }
@@ -91,12 +114,55 @@ router.post('/generate-routine', aiLimiter, async (req: AuthRequest, res, next) 
 
 router.post('/ingredient-explanation', aiLimiter, async (req: AuthRequest, res, next) => {
   try {
-    const { ingredientName } = z
-      .object({ ingredientName: z.string().trim().min(1).max(100) })
+    const parsed = z
+      .object({
+        ingredientId: z.string().optional(),
+        ingredientName: z.string().trim().min(1).max(100).optional(),
+      })
+      .refine((v) => Boolean(v.ingredientId || v.ingredientName), {
+        message: 'Either ingredientId or ingredientName is required',
+      })
       .parse(req.body);
+
+    let ingredientDoc = null;
+    if (parsed.ingredientId) {
+      assertValidObjectId(parsed.ingredientId, 'ingredientId');
+      ingredientDoc = await Ingredient.findById(parsed.ingredientId).lean();
+      if (!ingredientDoc) {
+        res.status(404).json({ error: 'Ingredient not found' });
+        return;
+      }
+    } else if (parsed.ingredientName) {
+      ingredientDoc = await Ingredient.findOne({
+        name: { $regex: `^${escapeRegex(parsed.ingredientName)}$`, $options: 'i' },
+      }).lean();
+    }
+
     const ctx = await buildUserSkincareContext(req.userId!);
-    const explanation = await generateIngredientExplanation(ingredientName, ctx);
-    res.json({ ingredientName, explanation });
+    const record = ingredientDoc
+      ? {
+          name: ingredientDoc.name,
+          koreanName: ingredientDoc.koreanName,
+          category: ingredientDoc.category,
+          benefits: ingredientDoc.benefits,
+          suitableFor: ingredientDoc.suitableFor,
+          cautions: ingredientDoc.cautions,
+          description: ingredientDoc.description,
+          howToUse: ingredientDoc.howToUse,
+          pairWellWith: ingredientDoc.pairWellWith,
+          avoidWith: ingredientDoc.avoidWith,
+        }
+      : { name: parsed.ingredientName! };
+
+    const result = await generateIngredientExplanationWithMeta(record, ctx);
+    // Preserve ingredientName & explanation keys required by mobile/app/ingredients.tsx
+    res.json({
+      ingredientName: record.name,
+      explanation: result.explanation,
+      aiSource: result.aiSource,
+      fallbackUsed: result.fallbackUsed,
+      disclaimer: result.disclaimer,
+    });
   } catch (err) {
     next(err);
   }

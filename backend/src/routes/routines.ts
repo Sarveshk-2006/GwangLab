@@ -7,7 +7,7 @@ import { SkinProfile } from '../models/SkinProfile';
 import { SkinRoutine } from '../models/SkinRoutine';
 import { SkinScan } from '../models/SkinScan';
 import { buildUserSkincareContext } from '../services/contextService';
-import { generateStructuredRoutines } from '../services/geminiService';
+import { generateStructuredRoutinesWithMeta } from '../services/geminiService';
 import { assertValidObjectId, validateObjectIdParam } from '../utils/validation';
 
 const router = Router();
@@ -80,11 +80,17 @@ router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
       }
     }
 
-    const ctx = await buildUserSkincareContext(req.userId!);
-    const generated = await generateStructuredRoutines(ctx);
+    const ctx = await buildUserSkincareContext(req.userId!, { scanId });
+    const result = await generateStructuredRoutinesWithMeta(ctx);
+    const generated = result.routines;
 
     if (!save) {
-      res.json({ generated });
+      res.json({
+        generated,
+        aiSource: result.aiSource,
+        fallbackUsed: result.fallbackUsed,
+        disclaimer: result.disclaimer,
+      });
       return;
     }
 
@@ -99,6 +105,8 @@ router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
         rationale: generated.am.rationale,
         steps: generated.am.steps,
         generatedBy: 'ai',
+        aiSource: result.aiSource,
+        fallbackUsed: result.fallbackUsed,
         isActive: true,
       }),
       SkinRoutine.create({
@@ -109,11 +117,18 @@ router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
         rationale: generated.pm.rationale,
         steps: generated.pm.steps,
         generatedBy: 'ai',
+        aiSource: result.aiSource,
+        fallbackUsed: result.fallbackUsed,
         isActive: true,
       }),
     ]);
 
-    res.status(201).json({ routines: [amRoutine, pmRoutine] });
+    res.status(201).json({
+      routines: [amRoutine, pmRoutine],
+      aiSource: result.aiSource,
+      fallbackUsed: result.fallbackUsed,
+      disclaimer: result.disclaimer,
+    });
   } catch (err) {
     next(err);
   }
