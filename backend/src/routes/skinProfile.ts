@@ -9,10 +9,10 @@ router.use(requireAuth);
 const skinProfileSchema = z.object({
   ageRange: z.string().trim().max(40).optional(),
   skinType: z.string().trim().max(40).optional(),
-  concerns: z.array(z.string().trim().max(60)).default([]),
-  sensitivities: z.array(z.string().trim().max(60)).default([]),
+  concerns: z.array(z.string().trim().max(60)).max(20).default([]),
+  sensitivities: z.array(z.string().trim().max(60)).max(30).default([]),
   currentRoutine: z.string().trim().max(300).optional(),
-  goals: z.array(z.string().trim().max(80)).default([]),
+  goals: z.array(z.string().trim().max(80)).max(20).default([]),
   budget: z.string().trim().max(60).optional(),
   routineComplexity: z.string().trim().max(60).optional(),
   onboardingCompleted: z.boolean().optional(),

@@ -273,7 +273,7 @@ const createScanSchema = z.object({
   overallScore: z.number().min(0).max(100),
   strongestMetric: z.string(),
   weakestMetric: z.string(),
-  observations: z.array(z.string()).default([]),
+  observations: z.array(z.string().max(400)).max(20).default([]),
   metrics: z.object({
     luminosity: z.number().min(0).max(100),
     hydrationSebumBalance: z.number().min(0).max(100),
@@ -281,15 +281,15 @@ const createScanSchema = z.object({
     toneEvenness: z.number().min(0).max(100),
     barrierRedness: z.number().min(0).max(100),
   }),
-  zones: z.array(zoneDetailSchema).min(1),
+  zones: z.array(zoneDetailSchema).min(1).max(12),
   heatmapGrid: z
     .object({
       rows: z.number().int().min(4).max(32),
       cols: z.number().int().min(4).max(32),
-      oiliness: z.array(z.number()),
-      redness: z.array(z.number()),
-      texture: z.array(z.number()),
-      hydration: z.array(z.number()),
+      oiliness: z.array(z.number()).max(1024),
+      redness: z.array(z.number()).max(1024),
+      texture: z.array(z.number()).max(1024),
+      hydration: z.array(z.number()).max(1024),
     })
     .optional(),
   landmarksSummary: z

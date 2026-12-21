@@ -18,7 +18,7 @@ const stepSchema = z.object({
   category: z.string().trim().min(1).max(60),
   title: z.string().trim().min(1).max(120),
   productSuggestion: z.string().trim().max(150).optional(),
-  keyIngredients: z.array(z.string().trim()).default([]),
+  keyIngredients: z.array(z.string().trim().max(80)).max(12).default([]),
   instructions: z.string().trim().min(1).max(400),
   explanation: z.string().trim().max(400).optional(),
 });

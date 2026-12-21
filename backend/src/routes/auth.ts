@@ -19,7 +19,7 @@ const registerSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address').toLowerCase(),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128),
   termsAccepted: z.literal(true, {
-    errorMap: () => ({ message: 'You must accept the Terms and Privacy Policy' }),
+    message: 'You must accept the Terms and Privacy Policy',
   }),
 });
 
