@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 MIN_DIMENSION_PX = 240
-MIN_FACE_HEIGHT_RATIO = 0.25
+MIN_FACE_HEIGHT_RATIO = 0.20
 MAX_FACE_HEIGHT_RATIO = 0.90
 MAX_CENTER_OFFSET = 0.22
 
@@ -36,7 +36,8 @@ class QualityThresholds:
     dark_gray_threshold: float = 45.0
     bright_gray_threshold: float = 230.0
     overexposed_ratio_max: float = 0.18
-    blur_laplacian_threshold: float = 40.0
+    blur_laplacian_threshold: float = 55.0
+    min_face_height_ratio: float = 0.20
     max_abs_yaw: float = 22.0
     max_abs_pitch: float = 20.0
     max_abs_roll: float = 18.0
@@ -48,7 +49,8 @@ def get_thresholds() -> QualityThresholds:
         dark_gray_threshold=_env_float("CV_DARK_GRAY_THRESHOLD", 45.0),
         bright_gray_threshold=_env_float("CV_BRIGHT_GRAY_THRESHOLD", 230.0),
         overexposed_ratio_max=_env_float("CV_OVEREXPOSED_RATIO_MAX", 0.18),
-        blur_laplacian_threshold=_env_float("CV_BLUR_LAPLACIAN_THRESHOLD", 40.0),
+        blur_laplacian_threshold=_env_float("CV_BLUR_LAPLACIAN_THRESHOLD", 55.0),
+        min_face_height_ratio=_env_float("CV_MIN_FACE_HEIGHT_RATIO", 0.20),
         max_abs_yaw=_env_float("CV_MAX_ABS_YAW", 22.0),
         max_abs_pitch=_env_float("CV_MAX_ABS_PITCH", 20.0),
         max_abs_roll=_env_float("CV_MAX_ABS_ROLL", 18.0),
@@ -140,7 +142,7 @@ def evaluate_quality(
             center_offset_x = round(cx - 0.5, 3)
             center_offset_y = round(cy - 0.5, 3)
 
-            if face_height_ratio < MIN_FACE_HEIGHT_RATIO:
+            if face_height_ratio < t.min_face_height_ratio:
                 issues.append(
                     _make_issue(
                         "FACE_TOO_SMALL",

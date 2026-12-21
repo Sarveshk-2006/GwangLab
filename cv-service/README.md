@@ -50,7 +50,8 @@ Set `CV_SERVICE_API_KEY` to require matching `X-CV-Service-Key` header (constant
 | `CV_DARK_GRAY_THRESHOLD` | `45.0` | Hard fail `TOO_DARK` below this `faceOval` mean grayscale |
 | `CV_BRIGHT_GRAY_THRESHOLD` | `230.0` | Hard fail `TOO_BRIGHT` above this mean grayscale |
 | `CV_OVEREXPOSED_RATIO_MAX` | `0.18` | Hard fail `TOO_BRIGHT` if ≥245 px fraction exceeds this |
-| `CV_BLUR_LAPLACIAN_THRESHOLD` | `40.0` | Hard fail `BLURRY` below this Laplacian variance |
+| `CV_BLUR_LAPLACIAN_THRESHOLD` | `55.0` | Hard fail `BLURRY` below this Laplacian variance |
+| `CV_MIN_FACE_HEIGHT_RATIO` | `0.20` | Hard fail `FACE_TOO_SMALL` below this face-height/frame-height ratio |
 | `CV_MAX_ABS_YAW` / `CV_MAX_ABS_PITCH` / `CV_MAX_ABS_ROLL` | `22.0` / `20.0` / `18.0` | Hard fail `WRONG_ORIENTATION` |
 | `CV_SOFT_YAW_WARN` | `12.0` | Non-blocking warning `MILD_HEAD_TURN` when `12° < |yaw| ≤ 22°` |
 

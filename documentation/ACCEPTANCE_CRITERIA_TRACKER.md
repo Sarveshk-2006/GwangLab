@@ -55,21 +55,29 @@ Status legend:
 
 ## 3. Negative-Photo & Threshold Calibration Table
 
+> **Calibrated defaults applied (Step 4C):** `CV_MIN_FACE_HEIGHT_RATIO=0.20` (was hardcoded `0.25`) and `CV_BLUR_LAPLACIAN_THRESHOLD=55.0` (was `40.0`). `CV_DARK_GRAY_THRESHOLD=45.0` and `CV_MAX_ABS_YAW=22.0` kept unchanged.
+
 Run locally with photos stored **outside** the repo:
 ```powershell
 cv-service\.venv\Scripts\python.exe cv-service\scripts\verify_poc.py --image "C:\path\to\photo.jpg"
 ```
 
-| Test Photo | Expected Outcome | Observed `passed` / `issues` | Observed `brightness` / `lapVar` / `yaw,pitch,roll` | Threshold Adjustment Needed? |
+| Test Photo | Expected Outcome | Before (`fhr>=0.25`, `lap>=40`) | After (`fhr>=0.20`, `lap>=55`) | Key Metrics (`fhr` / `lap` / `bri` / `ovr` / `yaw`) |
 |---|---|---|---|---|
-| `dim.jpg` | `TOO_DARK` (`passed: false`) | _pending_ | _pending_ | `CV_DARK_GRAY_THRESHOLD` (default `45.0`) |
-| `bright.jpg` | `TOO_BRIGHT` (`passed: false`) | _pending_ | _pending_ | `CV_BRIGHT_GRAY_THRESHOLD` (`230.0`), `CV_OVEREXPOSED_RATIO_MAX` (`0.18`) |
-| `tilted_gt22.jpg` | `WRONG_ORIENTATION` (`passed: false`) | _pending_ | _pending_ | `CV_MAX_ABS_YAW` (`22.0`), `CV_MAX_ABS_PITCH` (`20.0`), `CV_MAX_ABS_ROLL` (`18.0`) |
-| `two_faces.jpg` | `MULTIPLE_FACES` (`passed: false`) | _pending_ | _pending_ | — |
-| `phone_exif.jpg` | Upright orientation, clean polygons | _pending_ | _pending_ | Confirm EXIF transpose |
-| `varied_skin_tone_1.jpg` | Fair pass in normal indoor lighting | _pending_ | _pending_ | Check `CV_DARK_GRAY_THRESHOLD` |
-| `varied_skin_tone_2.jpg` | Fair pass in normal indoor lighting | _pending_ | _pending_ | Check `CV_DARK_GRAY_THRESHOLD` |
-| `blurry.jpg` | `BLURRY` (`passed: false`) | _pending_ | _pending_ | `CV_BLUR_LAPLACIAN_THRESHOLD` (default `40.0`) |
+| `good_indoor.jpeg` | Pass (`passed: true`) | `false` (`FACE_TOO_SMALL`, `conf=40 low`) | **`true`** (`[]`, `conf=80 high`) | `0.245` / `78.17` / `113.90` / `0.0` / `-1.74°` |
+| `phone_exif.jpeg` | Pass upright (`passed: true`) | `true` (`[]`, `conf=83 high`) | **`true`** (`[]`, `conf=80 high`) | `0.291` / `72.72` / `98.10` / `0.0` / `3.05°` |
+| `glasses_test.jpeg` | Pass (`passed: true`) | `true` (`[]`, `conf=71 medium`) | **`true`** (`[]`, `conf=68 medium`) | `0.251` / `85.18` / `123.13` / `0.0` / `8.40°` |
+| `blur.jpeg` | `BLURRY` (`passed: false`) | `true` (`[]`, `conf=74 medium`) | **`false`** (`BLURRY`, `conf=40 low`) | `0.251` / `51.59` / `121.95` / `0.0001` / `4.69°` |
+| `dim.jpeg` | `TOO_DARK` (`passed: false`) | `false` (`FACE_TOO_SMALL, TOO_DARK, BLURRY`, `40`) | **`false`** (`TOO_DARK, BLURRY`, `conf=40 low`) | `0.245` / `8.64` / `38.68` / `0.0` / `-1.73°` |
+| `tilted_gt22.jpeg` | Reject head turn/blur (`passed: false`) | `false` (`MILD_HEAD_TURN, BLURRY`, `40`) | **`false`** (`MILD_HEAD_TURN, BLURRY`, `conf=40 low`) | `0.261` / `25.70` / `126.39` / `0.0001` / `17.41°` |
+| `two_faces.jpeg` | `MULTIPLE_FACES` (`passed: false`) | `false` (`MULTIPLE_FACES`, `conf=40 low`) | **`false`** (`MULTIPLE_FACES`, `conf=40 low`) | `null` / `160.61` / `89.21` / `0.0011` / `null` (`2` faces) |
+| `bright.jpeg` | Test overexposure / glare | `false` (`FACE_TOO_SMALL`, `conf=40 low`) | **`true`** (`[]`, `conf=87 high`) *(not clipped!)* | `0.227` / `168.37` / `124.60` / `0.0` / `-0.25°` |
+
+> **Honest calibration note:** `bright.jpeg` had normal exposure (`brightness=124.6`, `overexposedRatio=0.0`), so testing a genuinely blown-out glare/backlight shot and a raw camera EXIF-rotated portrait remains an optional Step 5 real-device check.
+>
+> **In-memory `/v1/analyze` verification (after calibration):**
+> - `good_indoor.jpeg`: `completed`, `overallScore=71` (`L=74, H/S=62, T=85, E=52, R=89`), `confidence=80 (high)`, `tZonePx=10952`, `uZonePx=5182`, `activeHeatmapCells=12`, `424.01 ms`.
+> - `phone_exif.jpeg`: `completed`, `overallScore=66` (`L=60, H/S=67, T=81, E=43, R=80`), `confidence=80 (high)`, `tZonePx=13815`, `uZonePx=6690`, `activeHeatmapCells=15`, `510.20 ms`.
 
 ---
 
