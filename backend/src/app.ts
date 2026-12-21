@@ -21,6 +21,7 @@ export function createApp() {
   const app = express();
   const cfg = getEnv();
 
+  app.set('trust proxy', cfg.trustProxy);
   app.use(helmet());
   app.use(
     cors({
@@ -51,11 +52,12 @@ export function createApp() {
     })
   );
 
-  app.use(generalLimiter);
-
+  // Health check stays outside general rate limiting so platform probes never consume quota
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'gwanglab-backend', timestamp: new Date().toISOString() });
   });
+
+  app.use(generalLimiter);
 
   // Scoped higher JSON limit solely for opt-in compressed JPEG scan payloads
   app.use('/api/scans', express.json({ limit: '4mb' }), scanRoutes);

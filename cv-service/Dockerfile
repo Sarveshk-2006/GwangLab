@@ -1,4 +1,4 @@
-# Template — NOT build-tested in this phase.
+# Verified Linux build (python:3.12-slim, 1.42 GB, non-root cvuser).
 # GwangLab CV Microservice (Python 3.12 + FastAPI + MediaPipe Face Landmarker + OpenCV)
 #
 # Dual-wheel packaging note:

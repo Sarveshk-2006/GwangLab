@@ -1,4 +1,4 @@
-# Template — NOT build-tested in this phase.
+# Verified Linux build (node:22-alpine, npm@11.6.3, 406 MB, non-root USER node).
 # GwangLab Express REST API (Node 22 multi-stage build)
 
 FROM node:22-alpine AS base

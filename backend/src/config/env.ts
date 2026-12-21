@@ -18,6 +18,23 @@ export function validateRequiredEnv(): void {
   if (missing.length > 0) {
     throw new Error(`Missing required environment variable(s): ${missing.join(', ')}`);
   }
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEV_RESET_CODE === 'true') {
+    throw new Error('ALLOW_DEV_RESET_CODE must be false when NODE_ENV=production');
+  }
+}
+
+export function parseTrustProxy(raw: string | undefined, nodeEnv: string): false | number {
+  const fallback: false | number = nodeEnv === 'production' ? 1 : false;
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const v = raw.trim().toLowerCase();
+  if (v === 'false' || v === '0') return false;
+  // express-rate-limit v7 rejects permissive boolean `true`; use a single proxy hop instead
+  if (v === 'true') return 1;
+  if (/^\d+$/.test(v)) {
+    const hops = Number(v);
+    return hops > 0 ? Math.min(10, hops) : false;
+  }
+  return fallback;
 }
 
 export function parseCorsOrigins(raw?: string): string[] {
@@ -43,6 +60,7 @@ export interface AppEnv {
   geminiApiKey: string;
   geminiModel: string;
   corsOrigins: string[];
+  trustProxy: false | number;
   allowDevResetCode: boolean;
   cvServiceUrl: string;
   cvServiceApiKey: string;
@@ -79,6 +97,7 @@ export function getEnv(): AppEnv {
     },
     geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
     corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY, nodeEnv),
     allowDevResetCode: process.env.ALLOW_DEV_RESET_CODE === 'true',
     cvServiceUrl,
     cvServiceApiKey: process.env.CV_SERVICE_API_KEY?.trim() || '',

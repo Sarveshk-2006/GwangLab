@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, test } from 'node:test';
 import { createApp } from './app';
+import { parseTrustProxy, validateRequiredEnv } from './config/env';
 
 let server: http.Server;
 let baseUrl = '';
@@ -103,5 +104,69 @@ test('malformed JSON body returns 400 without leaking a stack trace', async () =
   const text = await res.text();
   assert.ok(!text.includes('node_modules'));
   assert.ok(!text.includes('\n    at '));
+});
+
+test('parseTrustProxy returns safe numeric hop counts and defaults safely by environment', () => {
+  assert.equal(parseTrustProxy(undefined, 'production'), 1);
+  assert.equal(parseTrustProxy(undefined, 'development'), false);
+  assert.equal(parseTrustProxy('false', 'production'), false);
+  assert.equal(parseTrustProxy('0', 'production'), false);
+  assert.equal(parseTrustProxy('true', 'development'), 1);
+  assert.equal(parseTrustProxy('2', 'production'), 2);
+});
+
+test('validateRequiredEnv rejects ALLOW_DEV_RESET_CODE=true in production', () => {
+  const prev = {
+    NODE_ENV: process.env.NODE_ENV,
+    ALLOW_DEV_RESET_CODE: process.env.ALLOW_DEV_RESET_CODE,
+    MONGODB_URI: process.env.MONGODB_URI,
+    JWT_SECRET: process.env.JWT_SECRET,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  };
+  try {
+    process.env.NODE_ENV = 'production';
+    process.env.ALLOW_DEV_RESET_CODE = 'true';
+    process.env.MONGODB_URI = 'mongodb://localhost:27017/test';
+    process.env.JWT_SECRET = 'test-only-placeholder-not-a-secret';
+    process.env.GEMINI_API_KEY = 'test-only-placeholder-not-a-secret';
+    assert.throws(() => validateRequiredEnv(), /ALLOW_DEV_RESET_CODE/);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('trust proxy=1 accepts X-Forwarded-For without express-rate-limit validation errors', async () => {
+  const prevTrustProxy = process.env.TRUST_PROXY;
+  let proxyServer: http.Server | undefined;
+  try {
+    process.env.TRUST_PROXY = '1';
+    const proxyApp = createApp();
+    assert.equal(proxyApp.get('trust proxy'), 1);
+    proxyServer = http.createServer(proxyApp);
+    await new Promise<void>((resolve) => proxyServer!.listen(0, '127.0.0.1', () => resolve()));
+    const addr = proxyServer.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const res = await fetch(`http://127.0.0.1:${addr.port}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.0.113.10',
+      },
+      body: '{}',
+    });
+    assert.notEqual(res.status, 500);
+    assert.ok([400, 401, 429].includes(res.status));
+  } finally {
+    if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
+    else process.env.TRUST_PROXY = prevTrustProxy;
+    if (proxyServer) {
+      await new Promise<void>((resolve, reject) =>
+        proxyServer!.close((err) => (err ? reject(err) : resolve()))
+      );
+    }
+  }
 });
 
