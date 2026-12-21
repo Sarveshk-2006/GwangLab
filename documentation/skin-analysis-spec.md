@@ -1,22 +1,29 @@
-# GwangLab Skin Analysis Specification (`algorithmVersion: 1.0.0`)
+# GwangLab Skin Analysis Specification Summary
 
-## Pipeline
-`quality check -> landmarks / zone masks -> CIE L*a*b* conversion -> per-zone features -> normalised scores (0-100) -> insights & 12x12 heatmap`
+> **Authoritative Formula Reference:** See [SKIN_ANALYSIS_FORMULAS.md](SKIN_ANALYSIS_FORMULAS.md) for the complete `kglow-mp478-lab-v2.0.0` D65 CIE `L*a*b*` equations, mask erosion rules, normalization ranges, and scoring weights.
 
-## Quality Gate
-- **Resolution**: Minimum `120x120` px.
-- **Skin Coverage**: Central facial oval must contain `>= 22%` skin-chrominance pixels.
-- **Exposure**: Mean CIE `L*` must be between `22` and `91`.
-- **Sharpness**: Mean local Laplacian gradient must be `>= 1.8`.
+## Active Server-Authoritative Pipeline (`kglow-mp478-lab-v2.0.0`)
 
-## Five-Axis Glass Skin Metrics (0–100, higher = more favourable visual appearance)
-1. **Luminosity**: Weighted blend of `L*` proximity to balanced target (`64`) and `L*` uniformity (`stdL`).
-2. **Hydration & Sebum Balance**: Evaluates specular shine ratio (`L* > 76` with low chroma) and T-zone vs U-zone specular balance.
-3. **Pore Texture**: Inverse of high-frequency local `L*` neighbor contrast.
-4. **Tone Evenness**: Inverse of combined `stdL`, `stdA`, and `stdB` across the zone.
-5. **Barrier Redness**: Inverse of elevated `a*` relative to the face baseline.
+`EXIF transpose → in-memory decode → MediaPipe Face Landmarker (478 landmarks) → quality & head-pose gate → capture confidence score → eroded zone masks → D65 CIE L*a*b* float32 conversion → 5 cosmetic metrics + weighted Glass Skin score → 12×12 polygon-masked heatmaps & observations`
 
-**Overall Score**: Equal-weighted arithmetic mean of the 5 metrics, rounded to the nearest integer.
+- **Runtime:** Python 3.12 FastAPI microservice (`cv-service/`), invoked privately by Express (`POST /api/scans/validate` and `POST /api/scans/analyze`).
+- **Standard K-Beauty Zone Grouping:**
+  - **`tZone`**: `forehead`, `nose`, `chin` (with `chin` also returned individually).
+  - **`uZone`**: `leftCheek`, `rightCheek`.
+  - **`underEye`**: combined `underEyeLeft` + `underEyeRight`.
+  - Eyes and lips are explicitly excluded from skin sampling masks.
+- **Capture Quality Gate (no bypass):** Rejects low resolution, `0` or `>1` faces, extreme framing, severe lighting (`TOO_DARK`, `TOO_BRIGHT`), blur (`BLURRY`), and steep head angles (`WRONG_ORIENTATION`) with HTTP `422 QUALITY_CHECK_FAILED` — never persists rejected scans or fakes scores.
+- **Capture Confidence (`0..100`):** Combines sharpness, lighting, head pose, and bilateral cheek symmetry (`high >= 80`, `medium 55..79`, `low < 55`). Mild head turns (`MILD_HEAD_TURN`) or cheek asymmetry (`< 0.60`) cap confidence at `<= 79` (`medium`); failed quality caps at `<= 40` (`low`).
+- **Weights:** `hydrationSebumBalance` `0.25`, `luminosity` `0.22`, `poreTexture` `0.20`, `toneEvenness` `0.18`, `barrierRedness` `0.15`.
+- **Skin-Tone Fairness:** Replaced legacy fixed `L* = 64` centering and absolute `a* > 16` redness penalties with skin-tone-relative specular shine, intra-zone uniformity, and baseline-relative `a*` elevation.
 
-## Disclaimer
-All results are cosmetic estimates from RGB images and do not measure biological hydration, sebum production, pore depth, or barrier integrity.
+## Legacy Reference Engine (`mobile/src/engine/skinAnalysis.ts`)
+- Retained solely as a reference unit test (`skinAnalysis.test.ts`); **no longer called** by `mobile/app/(tabs)/scan.tsx`.
+- Legacy pre-v2 scans stored in MongoDB remain readable in Scan History & Results (using the legacy static-oval `0..100` heatmap fallback in `Charts.tsx`).
+
+## Calibration Status
+- Tested cleanly on synthetic negative frames and 2 bundled studio portraits (`hero-analysis-portrait.jpg` → `confidence=94 high`, `hero-scan-portrait.jpg` → `confidence=79 medium`).
+- Real-world calibration on personal dim, backlit, turned `>22°`, 2-face, phone EXIF-rotated, and varied skin-tone portraits remains tracked in [ACCEPTANCE_CRITERIA_TRACKER.md](ACCEPTANCE_CRITERIA_TRACKER.md).
+
+## Cosmetic-Only Disclaimer
+All metrics, heatmaps, and qualitative labels are **cosmetic image-based indicators** from standard RGB photographs. They do not measure biological corneometer hydration, sebometer output, pore depth, or clinical barrier integrity, and do not constitute a medical diagnosis.

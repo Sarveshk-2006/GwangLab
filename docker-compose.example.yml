@@ -1,0 +1,41 @@
+# Template — NOT build-tested in this phase.
+# Example production-style Compose stack for GwangLab.
+#
+# Usage (after creating real backend/.env and cv-service/.env with rotated secrets):
+#   docker compose -f docker-compose.example.yml up --build -d
+
+services:
+  cv-service:
+    build:
+      context: ./cv-service
+      dockerfile: Dockerfile
+    env_file:
+      - ./cv-service/.env
+    restart: unless-stopped
+    # Intentionally NO published `ports:` — keep cv-service private on the internal network.
+    expose:
+      - "8001"
+    networks:
+      - gwanglab-internal
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file:
+      - ./backend/.env
+    environment:
+      CV_SERVICE_URL: http://cv-service:8001
+    ports:
+      - "5000:5000"
+    depends_on:
+      cv-service:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - gwanglab-internal
+
+networks:
+  gwanglab-internal:
+    driver: bridge
+

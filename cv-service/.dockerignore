@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+tmp_output/
+test_images/
+.env
+.env.*
+!.env.example
+# Exclude binary model unless explicitly baking it in; Dockerfile downloads & verifies SHA-256.
+models/*.task
+.pytest_cache/
+
