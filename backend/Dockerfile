@@ -1,7 +1,10 @@
 # Template — NOT build-tested in this phase.
 # GwangLab Express REST API (Node 22 multi-stage build)
 
-FROM node:22-alpine AS builder
+FROM node:22-alpine AS base
+RUN npm install -g npm@11.6.3 && npm cache clean --force
+
+FROM base AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -9,7 +12,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:22-alpine AS runner
+FROM base AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
