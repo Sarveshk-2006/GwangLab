@@ -16,7 +16,7 @@ Expo Mobile App (mobile/)
    ▼
 Express REST API (backend/, port 5000)
    ├── MongoDB Atlas (14 Mongoose collections)
-   ├── Google Gemini API (gemini-2.5-flash, server-side only, deterministic fallbacks)
+   ├── Google Gemini API (gemini-3.5-flash-lite default, server-side only, deterministic fallbacks)
    └── Private CV Microservice (cv-service/, port 8001, X-CV-Service-Key)
          └── MediaPipe Face Landmarker (478 landmarks) + OpenCV + D65 CIE L*a*b*
 ```

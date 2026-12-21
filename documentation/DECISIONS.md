@@ -13,7 +13,7 @@
 - **Decision:** Lock the current production baseline stack:
   - **Mobile:** Expo SDK 52 (`~52.0.38`), React Native (`0.76.9`), TypeScript (`~5.3.3`), Expo Router (`~4.0.19`), `StyleSheet` with `mobile/src/theme/tokens.ts`, React Native SVG, Reanimated, Expo Camera/Image Picker/Notifications/SecureStore/Print.
   - **Backend:** Node.js + Express (`^4.21.2`) + TypeScript (`^5.8.2`) + Mongoose (`^8.12.1`) + Zod (`^3.24.2`).
-  - **AI:** Google Gemini API (`@google/genai`, `gemini-2.5-flash`) strictly on the backend; no client-side Gemini SDK or keys.
+  - **AI:** Google Gemini API (`@google/genai`, `GEMINI_MODEL` defaulting to `gemini-3.5-flash-lite`) strictly on the backend; no client-side Gemini SDK or keys.
 
 ## ADR-004: MediaPipe 468-Point CV Runtime
 - **Status:** Accepted (PoC active on `feat/phase4-mediapipe-poc`)

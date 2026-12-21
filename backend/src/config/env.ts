@@ -41,6 +41,7 @@ export interface AppEnv {
   mongodbUri: string;
   jwtSecret: string;
   geminiApiKey: string;
+  geminiModel: string;
   corsOrigins: string[];
   allowDevResetCode: boolean;
   cvServiceUrl: string;
@@ -76,6 +77,7 @@ export function getEnv(): AppEnv {
     get geminiApiKey(): string {
       return requireEnvVar('GEMINI_API_KEY');
     },
+    geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
     corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
     allowDevResetCode: process.env.ALLOW_DEV_RESET_CODE === 'true',
     cvServiceUrl,

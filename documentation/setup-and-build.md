@@ -43,7 +43,7 @@ Key variable roles:
 ## 4. Google Gemini API Setup
 1. Open [Google AI Studio](https://aistudio.google.com/) and generate a restricted API key.
 2. Place it **only** in `backend/.env` as `GEMINI_API_KEY` — **never** inside `mobile/.env` or `EXPO_PUBLIC_*`.
-3. GwangLab uses `gemini-2.5-flash` server-side with `12s` per-attempt timeout and transient retry (`[500, 1200]` ms). If the key is unset, rate-limited (`429`), or timing out, Express automatically serves deterministic sensitivity-safe fallback routines/chat/ingredient notes with `aiSource: "fallback"`.
+3. GwangLab uses `gemini-3.5-flash-lite` by default (override via optional `GEMINI_MODEL` in `backend/.env`) server-side with `12s` per-attempt timeout and transient retry (`[500, 1200]` ms). If the key is unset, rate-limited (`429`), or timing out, Express automatically serves deterministic sensitivity-safe fallback routines/chat/ingredient notes with `aiSource: "fallback"`.
 
 ---
 

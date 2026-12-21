@@ -19,7 +19,7 @@ router.use(requireAuth);
 
 router.get('/profile', async (req: AuthRequest, res, next) => {
   try {
-    const user = await User.findById(req.userId).select('-passwordHash').lean();
+    const user = await User.findById(req.userId).select('-passwordHash -tokenVersion').lean();
     if (!user) {
       res.status(404).json({ error: 'User not found' });
       return;
@@ -38,7 +38,7 @@ router.put('/profile', async (req: AuthRequest, res, next) => {
       { $set: { name } },
       { new: true }
     )
-      .select('-passwordHash')
+      .select('-passwordHash -tokenVersion')
       .lean();
     res.json({ user });
   } catch (err) {
@@ -97,7 +97,7 @@ router.get('/export', async (req: AuthRequest, res, next) => {
       notifications,
       consents,
     ] = await Promise.all([
-      User.findById(uid).select('-passwordHash').lean(),
+      User.findById(uid).select('-passwordHash -tokenVersion').lean(),
       SkinProfile.findOne({ userId: uid }).lean(),
       SkinScan.find({ userId: uid }).sort({ createdAt: -1 }).lean(),
       SkinMetrics.find({ userId: uid }).lean(),

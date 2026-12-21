@@ -23,7 +23,7 @@ export type { GeneratedRoutinesOutput } from './aiFallbackService';
 export type { UserSkincareContext } from './contextService';
 
 let aiClient: GoogleGenAI | null = null;
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_GEMINI_TIMEOUT_MS = 12_000;
 const RETRY_DELAYS_MS = [500, 1200];
 
@@ -48,8 +48,9 @@ function getAiClient(): GoogleGenAI {
 }
 
 const defaultGenerateFn: GeminiGenerateFn = async ({ prompt, responseMimeType }) => {
+  const model = getEnv().geminiModel || DEFAULT_GEMINI_MODEL;
   const response = await getAiClient().models.generateContent({
-    model: GEMINI_MODEL,
+    model,
     contents: prompt,
     ...(responseMimeType ? { config: { responseMimeType } } : {}),
   });
