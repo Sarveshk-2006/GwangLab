@@ -101,80 +101,115 @@ export function ScoreRadarChart({ metrics, size = 240 }: { metrics: FiveMetrics;
 export function WeeklyBarChart({
   data,
 }: {
-  data: Array<{ dateKey: string; completionRate: number }>;
+  data: Array<{ dateKey: string; completionRate: number; amDone?: boolean; pmDone?: boolean }>;
 }) {
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const lastIdx = data.length - 1;
   return (
-    <View style={styles.weekRow}>
-      {data.map((item) => {
-        const d = new Date(item.dateKey + 'T00:00:00');
-        const label = days[d.getDay()] || item.dateKey.slice(8);
-        const barH = Math.max(6, Math.round((item.completionRate / 100) * 56));
-        return (
-          <View key={item.dateKey} style={styles.weekCol}>
-            <View style={styles.barTrack}>
-              <View
-                style={[
-                  styles.barFill,
-                  {
-                    height: barH,
-                    backgroundColor:
-                      item.completionRate >= 80
-                        ? COLORS.success
-                        : item.completionRate > 0
-                        ? COLORS.accent
-                        : COLORS.border,
-                  },
-                ]}
-              />
+    <View style={styles.weekWrap}>
+      <View style={styles.weekRow}>
+        {data.map((item, idx) => {
+          const d = new Date(item.dateKey + 'T00:00:00');
+          const label = idx === lastIdx ? 'Today' : days[d.getDay()] || item.dateKey.slice(8);
+          const isToday = idx === lastIdx;
+          const pct = Math.max(0, Math.min(100, Math.round(item.completionRate || 0)));
+          const barH = pct > 0 ? Math.max(8, Math.round((pct / 100) * 60)) : 0;
+          return (
+            <View key={item.dateKey} style={styles.weekCol}>
+              <Text style={[styles.weekPct, pct === 0 && { opacity: 0 }]}>{pct}%</Text>
+              <View style={[styles.barTrack, isToday && styles.barTrackToday]}>
+                {barH > 0 ? (
+                  <View
+                    style={[
+                      styles.barFill,
+                      {
+                        height: barH,
+                        backgroundColor:
+                          pct >= 100
+                            ? COLORS.success
+                            : pct >= 50
+                            ? COLORS.accent
+                            : '#DFB1C1',
+                      },
+                    ]}
+                  />
+                ) : null}
+              </View>
+              <Text style={[styles.weekLabel, isToday && styles.weekLabelToday]}>{label}</Text>
             </View>
-            <Text style={styles.weekLabel}>{label}</Text>
-          </View>
-        );
-      })}
+          );
+        })}
+      </View>
+      <View style={styles.weekLegend}>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: COLORS.success }]} />
+          <Text style={styles.legendText}>100%</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: COLORS.accent }]} />
+          <Text style={styles.legendText}>In progress</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: COLORS.beige, borderWidth: 1, borderColor: COLORS.deepAccent }]} />
+          <Text style={styles.legendText}>Today</Text>
+        </View>
+      </View>
     </View>
   );
 }
 
 export function TrendLineChart({
   points,
-  height = 140,
+  height = 152,
 }: {
   points: Array<{ label: string; value: number }>;
   height?: number;
 }) {
   if (points.length === 0) return null;
-  const width = 300;
-  const padX = 20;
-  const padY = 18;
-  const usableW = width - padX * 2;
-  const usableH = height - padY * 2;
+  const width = 304;
+  const padLeft = 28;
+  const padRight = 16;
+  const padTop = 20;
+  const padBottom = 18;
+  const usableW = width - padLeft - padRight;
+  const usableH = height - padTop - padBottom;
 
   const coords = points.map((pt, i) => {
-    const x = points.length === 1 ? width / 2 : padX + (i / (points.length - 1)) * usableW;
-    const y = padY + (1 - Math.max(0, Math.min(100, pt.value)) / 100) * usableH;
+    const x = points.length === 1 ? padLeft + usableW / 2 : padLeft + (i / (points.length - 1)) * usableW;
+    const y = padTop + (1 - Math.max(0, Math.min(100, pt.value)) / 100) * usableH;
     return { x, y, ...pt };
   });
+
+  const yTicks = [
+    { val: 100, y: padTop },
+    { val: 50, y: padTop + usableH / 2 },
+    { val: 0, y: height - padBottom },
+  ];
 
   return (
     <View style={{ alignItems: 'center' }}>
       <Svg width={width} height={height}>
-        <Line x1={padX} y1={padY} x2={width - padX} y2={padY} stroke={COLORS.border} strokeDasharray="3 3" />
-        <Line
-          x1={padX}
-          y1={padY + usableH / 2}
-          x2={width - padX}
-          y2={padY + usableH / 2}
-          stroke={COLORS.border}
-          strokeDasharray="3 3"
-        />
-        <Line
-          x1={padX}
-          y1={height - padY}
-          x2={width - padX}
-          y2={height - padY}
-          stroke={COLORS.border}
-        />
+        {yTicks.map((t) => (
+          <React.Fragment key={t.val}>
+            <Line
+              x1={padLeft}
+              y1={t.y}
+              x2={width - padRight}
+              y2={t.y}
+              stroke={COLORS.border}
+              strokeDasharray={t.val === 0 ? undefined : '3 3'}
+            />
+            <SvgText
+              x={padLeft - 6}
+              y={t.y + 3}
+              fontSize={9.5}
+              fill={COLORS.textSecondary}
+              textAnchor="end"
+            >
+              {t.val}
+            </SvgText>
+          </React.Fragment>
+        ))}
         {coords.length > 1 && (
           <Polyline
             points={coords.map((c) => `${c.x},${c.y}`).join(' ')}
@@ -188,8 +223,9 @@ export function TrendLineChart({
             <Circle cx={c.x} cy={c.y} r={4.5} fill={COLORS.deepAccent} />
             <SvgText
               x={c.x}
-              y={c.y - 8}
+              y={Math.max(11, c.y - 8)}
               fontSize={10}
+              fontWeight="600"
               fill={COLORS.textPrimary}
               textAnchor="middle"
             >
@@ -198,9 +234,9 @@ export function TrendLineChart({
           </React.Fragment>
         ))}
       </Svg>
-      <View style={styles.trendLabels}>
+      <View style={[styles.trendLabels, { width: usableW, marginLeft: padLeft - padRight }]}>
         {points.map((p, idx) => (
-          <Text key={idx} style={styles.trendLabelText}>
+          <Text key={idx} style={styles.trendLabelText} numberOfLines={1}>
             {p.label}
           </Text>
         ))}
@@ -357,43 +393,79 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginVertical: 4,
   },
+  weekWrap: {
+    gap: 10,
+  },
   weekRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
-    paddingTop: 10,
+    paddingTop: 6,
   },
   weekCol: {
     alignItems: 'center',
     flex: 1,
+    gap: 4,
+  },
+  weekPct: {
+    fontSize: 9.5,
+    fontFamily: FONTS.bodySemi,
+    color: COLORS.textSecondary,
   },
   barTrack: {
     height: 60,
-    width: 14,
-    borderRadius: 7,
+    width: 16,
+    borderRadius: 8,
     backgroundColor: COLORS.beige,
     justifyContent: 'flex-end',
     overflow: 'hidden',
   },
+  barTrackToday: {
+    borderWidth: 1.5,
+    borderColor: COLORS.deepAccent,
+  },
   barFill: {
     width: '100%',
-    borderRadius: 7,
+    borderRadius: 8,
   },
   weekLabel: {
-    marginTop: 6,
-    fontSize: 11,
+    fontSize: 10.5,
     fontFamily: FONTS.bodyMedium,
+    color: COLORS.textSecondary,
+  },
+  weekLabelToday: {
+    fontFamily: FONTS.bodySemi,
+    color: COLORS.deepAccent,
+  },
+  weekLegend: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  legendText: {
+    fontSize: 10,
+    fontFamily: FONTS.body,
     color: COLORS.textSecondary,
   },
   trendLabels: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    width: 280,
     marginTop: 2,
   },
   trendLabelText: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontFamily: FONTS.body,
     color: COLORS.textSecondary,
+    textAlign: 'center',
   },
 });

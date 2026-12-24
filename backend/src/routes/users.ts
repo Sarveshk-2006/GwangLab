@@ -5,7 +5,9 @@ import { ChatHistory } from '../models/ChatHistory';
 import { ConsentRecord } from '../models/ConsentRecord';
 import { NotificationPreference } from '../models/NotificationPreference';
 import { ResetToken } from '../models/ResetToken';
+import { RoutineAdjustment } from '../models/RoutineAdjustment';
 import { RoutineLog } from '../models/RoutineLog';
+import { SkinCheckIn } from '../models/SkinCheckIn';
 import { SkinMetrics } from '../models/SkinMetrics';
 import { SkinProfile } from '../models/SkinProfile';
 import { SkinRoutine } from '../models/SkinRoutine';
@@ -13,6 +15,28 @@ import { SkinScan } from '../models/SkinScan';
 import { User } from '../models/User';
 import { Wishlist } from '../models/Wishlist';
 import { ZoneAnalysis } from '../models/ZoneAnalysis';
+import { validateAvatarDataUrl } from '../utils/avatar';
+
+function toSafeUserResponse(user: {
+  _id: unknown;
+  name: string;
+  email: string;
+  avatarDataUrl?: string | null;
+  avatarUpdatedAt?: Date | null;
+  createdAt?: Date;
+  favoriteIngredients?: unknown[];
+}) {
+  return {
+    id: String(user._id),
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    avatarDataUrl: user.avatarDataUrl || null,
+    avatarUpdatedAt: user.avatarUpdatedAt || null,
+    createdAt: user.createdAt,
+    favoriteIngredients: user.favoriteIngredients || [],
+  };
+}
 
 const router = Router();
 router.use(requireAuth);
@@ -36,11 +60,77 @@ router.put('/profile', async (req: AuthRequest, res, next) => {
     const user = await User.findByIdAndUpdate(
       req.userId,
       { $set: { name } },
-      { new: true }
+      { returnDocument: 'after' }
     )
       .select('-passwordHash -tokenVersion')
       .lean();
-    res.json({ user });
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    res.json({ user: toSafeUserResponse(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/avatar', async (req: AuthRequest, res, next) => {
+  try {
+    const { avatarDataUrl } = z
+      .object({
+        avatarDataUrl: z
+          .string({ message: 'Please select a valid profile photo to upload.' })
+          .min(20, 'Selected image data is empty or incomplete. Please pick another photo.')
+          .max(520_000, 'Profile photo exceeds the 350 KB size limit. Please choose a smaller image.'),
+      })
+      .parse(req.body);
+
+    const validated = validateAvatarDataUrl(avatarDataUrl);
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      {
+        $set: {
+          avatarDataUrl: validated.dataUrl,
+          avatarUpdatedAt: new Date(),
+        },
+      },
+      { returnDocument: 'after' }
+    )
+      .select('-passwordHash -tokenVersion')
+      .lean();
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    res.json({ user: toSafeUserResponse(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/avatar', async (req: AuthRequest, res, next) => {
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      {
+        $set: {
+          avatarDataUrl: null,
+          avatarUpdatedAt: null,
+        },
+      },
+      { returnDocument: 'after' }
+    )
+      .select('-passwordHash -tokenVersion')
+      .lean();
+
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    res.json({ user: toSafeUserResponse(user) });
   } catch (err) {
     next(err);
   }
@@ -92,6 +182,8 @@ router.get('/export', async (req: AuthRequest, res, next) => {
       zones,
       routines,
       routineLogs,
+      checkIns,
+      adjustments,
       chatHistory,
       wishlist,
       notifications,
@@ -104,6 +196,8 @@ router.get('/export', async (req: AuthRequest, res, next) => {
       ZoneAnalysis.find({ userId: uid }).lean(),
       SkinRoutine.find({ userId: uid }).lean(),
       RoutineLog.find({ userId: uid }).lean(),
+      SkinCheckIn.find({ userId: uid }).sort({ createdAt: -1 }).lean(),
+      RoutineAdjustment.find({ userId: uid }).sort({ createdAt: -1 }).lean(),
       ChatHistory.find({ userId: uid }).sort({ createdAt: 1 }).lean(),
       Wishlist.find({ userId: uid }).populate('productId').lean(),
       NotificationPreference.findOne({ userId: uid }).lean(),
@@ -119,6 +213,8 @@ router.get('/export', async (req: AuthRequest, res, next) => {
       zones,
       routines,
       routineLogs,
+      checkIns,
+      adjustments,
       chatHistory,
       wishlist,
       notifications,
@@ -139,6 +235,8 @@ router.delete('/account', async (req: AuthRequest, res, next) => {
       ZoneAnalysis.deleteMany({ userId: uid }),
       SkinRoutine.deleteMany({ userId: uid }),
       RoutineLog.deleteMany({ userId: uid }),
+      SkinCheckIn.deleteMany({ userId: uid }),
+      RoutineAdjustment.deleteMany({ userId: uid }),
       ChatHistory.deleteMany({ userId: uid }),
       Wishlist.deleteMany({ userId: uid }),
       NotificationPreference.deleteMany({ userId: uid }),

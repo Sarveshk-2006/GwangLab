@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { AI_REQUEST_TIMEOUT_MS, apiRequest } from '../src/api/client';
+import { SpringPressable } from '../src/components/SvgIcons';
 import { Card, Chip, ErrorState, LoadingState } from '../src/components/UI';
 import { COLORS, FONTS, RADII, SPACING } from '../src/theme/tokens';
 
@@ -30,6 +31,7 @@ const SUGGESTED_QUESTIONS = [
 ];
 
 export default function ChatScreen() {
+  const scrollRef = useRef<ScrollView>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
@@ -52,6 +54,13 @@ export default function ChatScreen() {
   useEffect(() => {
     loadHistory();
   }, [loadHistory]);
+
+  useEffect(() => {
+    if (messages.length > 0 || sending) {
+      const t = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+      return () => clearTimeout(t);
+    }
+  }, [messages.length, sending]);
 
   async function sendMessage(textToSend?: string) {
     const msg = (textToSend ?? input).trim();
@@ -109,8 +118,8 @@ export default function ChatScreen() {
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: COLORS.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={84}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 84 : 0}
     >
       <View style={styles.topBar}>
         <Text style={styles.disclosure}>
@@ -127,7 +136,12 @@ export default function ChatScreen() {
       {loading ? (
         <LoadingState message="Loading conversation..." />
       ) : (
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        >
           {messages.length === 0 && (
             <Card style={styles.welcomeCard}>
               <Text style={styles.welcomeTitle}>Ask GwangLab AI</Text>
@@ -188,18 +202,21 @@ export default function ChatScreen() {
           value={input}
           onChangeText={setInput}
           placeholder="Ask about your skin or routine..."
-          placeholderTextColor={COLORS.textSecondary}
+          placeholderTextColor="#9D8D90"
+          editable
           multiline
+          cursorColor={COLORS.deepAccent}
+          selectionColor={COLORS.blush}
         />
-        <Pressable
-          accessibilityRole="button"
+        <SpringPressable
           accessibilityLabel="Send message"
           onPress={() => sendMessage()}
           disabled={sending || !input.trim()}
+          scaleTo={0.92}
           style={[styles.sendBtn, (!input.trim() || sending) && { opacity: 0.5 }]}
         >
           <Ionicons name="send" size={18} color="#FFFFFF" />
-        </Pressable>
+        </SpringPressable>
       </View>
     </KeyboardAvoidingView>
   );
@@ -264,8 +281,10 @@ const styles = StyleSheet.create({
     borderRadius: RADII.md,
     paddingHorizontal: 14,
     paddingVertical: 10,
+    minHeight: 44,
     maxHeight: 100,
     fontFamily: FONTS.body,
+    fontSize: 14,
     color: COLORS.textPrimary,
   },
   sendBtn: {

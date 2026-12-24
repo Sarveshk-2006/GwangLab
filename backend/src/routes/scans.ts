@@ -4,6 +4,7 @@ import { AuthRequest, requireAuth } from '../middleware/auth';
 import { scanLimiter } from '../middleware/rateLimiter';
 import { ConsentRecord } from '../models/ConsentRecord';
 import { SkinMetrics } from '../models/SkinMetrics';
+import { SkinProfile } from '../models/SkinProfile';
 import { SkinScan } from '../models/SkinScan';
 import { ZoneAnalysis } from '../models/ZoneAnalysis';
 import {
@@ -12,6 +13,7 @@ import {
   checkCvServiceHealth,
   validateAndExtractWithCv,
 } from '../services/cvService';
+import { buildProfileSnapshot } from '../services/profileRules';
 import { AppError, validateObjectIdParam } from '../utils/validation';
 
 const router = Router();
@@ -124,6 +126,10 @@ router.post('/analyze', scanLimiter, async (req: AuthRequest, res, next) => {
 
     const retainPhoto = parsed.retainPhoto === true;
     const zonesArray = Object.values(result.zones);
+    const userProfile = await SkinProfile.findOne({ userId: req.userId })
+      .select('skinType concerns sensitivities goals budget routineComplexity currentRoutine planManagement')
+      .lean();
+    const profileSnapshot = buildProfileSnapshot(userProfile);
 
     const scan = await SkinScan.create({
       userId: req.userId,
@@ -160,6 +166,7 @@ router.post('/analyze', scanLimiter, async (req: AuthRequest, res, next) => {
       faceOvalPolygon: result.faceOvalPolygon,
       zonePolygons: result.zonePolygons,
       scoringWeights: result.scoringWeights,
+      profileSnapshot,
       disclaimer: result.disclaimer,
       landmarksSummary: {
         foreheadCenter: result.landmarksSummary.foreheadCenter,
@@ -227,6 +234,7 @@ router.post('/analyze', scanLimiter, async (req: AuthRequest, res, next) => {
       confidence: result.confidence,
       imageQuality: scan.imageQuality,
       scoringWeights: result.scoringWeights,
+      profileSnapshot,
       heatmapFaceMask: result.heatmapFaceMask,
       faceOvalPolygon: result.faceOvalPolygon,
       zonePolygons: result.zonePolygons,
@@ -273,7 +281,7 @@ const createScanSchema = z.object({
   overallScore: z.number().min(0).max(100),
   strongestMetric: z.string(),
   weakestMetric: z.string(),
-  observations: z.array(z.string()).default([]),
+  observations: z.array(z.string().max(400)).max(20).default([]),
   metrics: z.object({
     luminosity: z.number().min(0).max(100),
     hydrationSebumBalance: z.number().min(0).max(100),
@@ -281,15 +289,15 @@ const createScanSchema = z.object({
     toneEvenness: z.number().min(0).max(100),
     barrierRedness: z.number().min(0).max(100),
   }),
-  zones: z.array(zoneDetailSchema).min(1),
+  zones: z.array(zoneDetailSchema).min(1).max(12),
   heatmapGrid: z
     .object({
       rows: z.number().int().min(4).max(32),
       cols: z.number().int().min(4).max(32),
-      oiliness: z.array(z.number()),
-      redness: z.array(z.number()),
-      texture: z.array(z.number()),
-      hydration: z.array(z.number()),
+      oiliness: z.array(z.number()).max(1024),
+      redness: z.array(z.number()).max(1024),
+      texture: z.array(z.number()).max(1024),
+      hydration: z.array(z.number()).max(1024),
     })
     .optional(),
   landmarksSummary: z

@@ -1,6 +1,14 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { apiRequest } from '../src/api/client';
 import { Card, Chip, PrimaryButton, SecondaryButton } from '../src/components/UI';
 import { SkinProfileInfo, useAuth } from '../src/context/AuthContext';
@@ -110,7 +118,16 @@ export default function OnboardingScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: COLORS.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 84 : 0}
+    >
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      >
       <View style={styles.progressWrap}>
         <Text style={styles.stepText}>
           Step {step} of {totalSteps}
@@ -191,8 +208,11 @@ export default function OnboardingScreen() {
             value={currentRoutine}
             onChangeText={setCurrentRoutine}
             placeholder="e.g., Gentle cleanser, moisturizer, sunscreen"
-            placeholderTextColor={COLORS.textSecondary}
+            placeholderTextColor="#9D8D90"
+            editable
             multiline
+            cursorColor={COLORS.deepAccent}
+            selectionColor={COLORS.blush}
           />
           <Text style={styles.label}>Your K-Beauty Goals</Text>
           <View style={styles.chips}>
@@ -288,7 +308,8 @@ export default function OnboardingScreen() {
           />
         )}
       </View>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

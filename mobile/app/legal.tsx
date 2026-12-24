@@ -31,7 +31,8 @@ export default function LegalScreen() {
       <Card style={styles.card}>
         <Text style={styles.heading}>Privacy Policy & AI Disclosure</Text>
         <Text style={styles.body}>
-          • Facial analysis runs on your device.{'\n'}
+          • Facial analysis runs securely on GwangLab&apos;s server via our isolated MediaPipe CV
+          service.{'\n'}
           • Photos are NOT retained on our servers unless you explicitly opt in per scan.{'\n'}
           • Your photos are never used to train AI models.{'\n'}
           • When using the AI Companion or AI Routine Generator, only your skin profile, metric

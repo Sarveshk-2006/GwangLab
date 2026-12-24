@@ -12,6 +12,11 @@ import {
   isMedicalIntentQuery,
 } from './aiFallbackService';
 import { sanitizeUserText, UserSkincareContext } from './contextService';
+import {
+  evaluatePeriodRules,
+  ResolvedPlanManagement,
+  resolvePlanManagement,
+} from './profileRules';
 
 export {
   COSMETIC_DISCLAIMER,
@@ -289,16 +294,23 @@ export async function generateStructuredRoutinesWithMeta(
   aiSource: AiSource;
   fallbackUsed: boolean;
   fallbackReason?: string;
+  safetyNotes: string[];
+  planSummary: ResolvedPlanManagement;
   disclaimer: string;
 }> {
   const sensitivities = ctx.profile?.sensitivities || [];
-  const complexity = ctx.profile?.routineComplexity || 'balanced';
-  const stepGuidance =
-    complexity.toLowerCase().includes('minimal') || complexity.toLowerCase().includes('simple')
-      ? 'Use 3 to 4 gentle steps per routine (do not force 6 steps).'
-      : complexity.toLowerCase().includes('detailed') || complexity.toLowerCase().includes('full')
-      ? 'Use 5 to 6 well-paced steps per routine.'
-      : 'Use 4 to 5 practical steps per routine (do not force 6 steps).';
+  const planSummary =
+    ctx.profile?.planManagement ||
+    resolvePlanManagement({
+      routineComplexity: ctx.profile?.routineComplexity,
+      skinType: ctx.profile?.skinType,
+    });
+  const detectedCurrentActives = ctx.profile?.detectedCurrentActives || [];
+  const ruleContext = {
+    skinType: ctx.profile?.skinType,
+    currentRoutine: ctx.profile?.currentRoutine,
+  };
+  const stepGuidance = `Use at most ${planSummary.maxAmSteps} AM steps and at most ${planSummary.maxPmSteps} PM steps (minimum 3 steps per period). Pacing: ${planSummary.pacing} — ${planSummary.introductionCadence}. Check-in cadence: ${planSummary.checkInLabel}.`;
 
   const prompt = `${SAFETY_SYSTEM_PROMPT}
 
@@ -329,6 +341,10 @@ Generate personalized Morning (AM - Protect) and Evening (PM - Repair) Korean sk
 Constraints:
 - ${stepGuidance}
 - AM routine MUST end with Sunscreen.
+- Skin type: ${ctx.profile?.skinType || 'unspecified'}. For sensitive skin, NEVER include fragrance or drying alcohols. For dry skin, NEVER include drying alcohols.
+- Actives already present in user's currentRoutine: ${
+    detectedCurrentActives.length > 0 ? detectedCurrentActives.join(', ') : 'none detected'
+  }. NEVER stack clashing actives (no retinoid + AHA/BHA, no retinoid + benzoyl peroxide, no AHA/BHA + vitamin C, and no duplicate retinoid if currentRoutine already includes one).
 - NEVER include any of these user sensitivities (or synonyms) anywhere in title, ingredients, or instructions: ${
     sensitivities.length > 0 ? sensitivities.join(', ') : 'None'
   }.
@@ -349,20 +365,34 @@ ${formatContextBlock(ctx)}
       throw new Error(`Generated routine conflicted with user sensitivity (${conflict})`);
     }
 
+    const amRules = evaluatePeriodRules('AM', validated.am.steps, ruleContext);
+    const pmRules = evaluatePeriodRules('PM', validated.pm.steps, ruleContext);
+    const allBlocking = [...amRules.blockingConflicts, ...pmRules.blockingConflicts];
+    if (allBlocking.length > 0) {
+      throw new Error(`Generated routine violated profile rule (${allBlocking[0]})`);
+    }
+
     return {
       routines: validated,
       aiSource: 'gemini',
       fallbackUsed: false,
+      safetyNotes: Array.from(new Set([...amRules.warnings, ...pmRules.warnings])),
+      planSummary,
       disclaimer: COSMETIC_DISCLAIMER,
     };
   } catch (err) {
     const reason = safeErrorLabel(err);
     console.warn(`[AI] Routine fallback activated (${reason})`);
+    const fallback = buildFallbackRoutines(ctx);
+    const amRules = evaluatePeriodRules('AM', fallback.am.steps, ruleContext);
+    const pmRules = evaluatePeriodRules('PM', fallback.pm.steps, ruleContext);
     return {
-      routines: buildFallbackRoutines(ctx),
+      routines: fallback,
       aiSource: 'fallback',
       fallbackUsed: true,
       fallbackReason: reason,
+      safetyNotes: Array.from(new Set([...amRules.warnings, ...pmRules.warnings])),
+      planSummary,
       disclaimer: COSMETIC_DISCLAIMER,
     };
   }

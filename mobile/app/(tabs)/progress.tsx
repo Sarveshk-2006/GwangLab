@@ -9,9 +9,10 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
+  PrimaryButton,
   SecondaryButton,
 } from '../../src/components/UI';
-import { COLORS, FONTS, SPACING } from '../../src/theme/tokens';
+import { COLORS, FONTS, RADII, SPACING } from '../../src/theme/tokens';
 
 interface ScanItem {
   _id: string;
@@ -27,6 +28,17 @@ interface ScanItem {
   zoneAnalysis: {
     zones: Array<{ zone: string; luminosity: number; hydrationSebumBalance: number }>;
   } | null;
+}
+
+function zoneTakeaway(tScore: number, uScore: number): string {
+  const diff = tScore - uScore;
+  if (diff <= -8) {
+    return 'Your T-zone shows more shine/imbalance than your U-zone — try lightweight gel hydration on forehead/nose and extra cushion cream on cheeks.';
+  }
+  if (diff >= 8) {
+    return 'Your U-zone (cheeks) needs extra barrier comfort compared to your T-zone — layer a soothing essence or ceramide cream on drier cheek areas.';
+  }
+  return 'T-zone and U-zone hydration balance look closely aligned — keep your steady, even layering routine.';
 }
 
 export default function ProgressScreen() {
@@ -60,16 +72,40 @@ export default function ProgressScreen() {
   const daysBack = range === 'weekly' ? 7 : 30;
   const cutoff = Date.now() - daysBack * 24 * 60 * 60 * 1000;
   const filtered = scans.filter((s) => new Date(s.createdAt).getTime() >= cutoff);
+  const recent = filtered.slice(-6);
 
-  const points = filtered.slice(-6).map((s) => ({
-    label: new Date(s.createdAt).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' }),
-    value:
-      metricView === 'overall'
-        ? s.overallScore
-        : s.metrics
-        ? s.metrics[metricView]
-        : s.overallScore,
-  }));
+  const dayCounts = new Map<string, number>();
+  for (const s of recent) {
+    const dk = new Date(s.createdAt).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
+    dayCounts.set(dk, (dayCounts.get(dk) || 0) + 1);
+  }
+
+  const points = recent.map((s) => {
+    const dt = new Date(s.createdAt);
+    const dk = dt.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
+    const hasSameDay = (dayCounts.get(dk) || 0) > 1;
+    const label = hasSameDay
+      ? `${dt.getHours().toString().padStart(2, '0')}:${dt.getMinutes().toString().padStart(2, '0')}`
+      : dk;
+    return {
+      label,
+      value:
+        metricView === 'overall'
+          ? s.overallScore
+          : s.metrics
+          ? s.metrics[metricView]
+          : s.overallScore,
+    };
+  });
+
+  const deltaNote =
+    points.length < 2
+      ? 'Baseline scan saved — take a follow-up scan in 1–2 weeks to see your trend.'
+      : (() => {
+          const diff = points[points.length - 1].value - points[points.length - 2].value;
+          if (diff === 0) return 'Steady vs previous scan (0 pts change).';
+          return `${diff > 0 ? '+' : ''}${diff} pts vs previous scan (${points[points.length - 2].value} → ${points[points.length - 1].value}).`;
+        })();
 
   const latest = filtered[filtered.length - 1];
   const tZone = latest?.zoneAnalysis?.zones.find((z) => z.zone === 'tZone');
@@ -80,12 +116,6 @@ export default function ProgressScreen() {
       style={{ flex: 1, backgroundColor: COLORS.background }}
       contentContainerStyle={styles.container}
     >
-      <Text style={styles.title}>Skin Progress</Text>
-      <Text style={styles.caveat}>
-        Lighting caveat: Scores reflect visual appearance under each scan&apos;s lighting and camera
-        conditions.
-      </Text>
-
       <View style={styles.chips}>
         <Chip label="Last 7 Days" selected={range === 'weekly'} onPress={() => setRange('weekly')} />
         <Chip
@@ -109,7 +139,10 @@ export default function ProgressScreen() {
       ) : (
         <>
           <Card style={styles.card}>
-            <Text style={styles.cardTitle}>Score Trend</Text>
+            <View style={styles.cardHead}>
+              <Text style={styles.cardTitle}>Score Trend</Text>
+              <Text style={styles.scaleTag}>Scale 0–100</Text>
+            </View>
             <View style={styles.chips}>
               {(
                 [
@@ -130,6 +163,10 @@ export default function ProgressScreen() {
               ))}
             </View>
             <TrendLineChart points={points} />
+            <Text style={styles.deltaNote}>{deltaNote}</Text>
+            <Text style={styles.caveat}>
+              Scores reflect visual appearance under each scan&apos;s lighting and camera angle.
+            </Text>
           </Card>
 
           {tZone && uZone && (
@@ -147,8 +184,35 @@ export default function ProgressScreen() {
                   <Text style={styles.zoneVal}>Luminosity: {uZone.luminosity}</Text>
                 </View>
               </View>
+              <View style={styles.takeawayBox}>
+                <Text style={styles.takeawayLabel}>ROUTINE TAKEAWAY</Text>
+                <Text style={styles.takeawayText}>
+                  {zoneTakeaway(tZone.hydrationSebumBalance, uZone.hydrationSebumBalance)}
+                </Text>
+              </View>
             </Card>
           )}
+
+          {/* Clear Post-Scan Action Hub */}
+          <Card style={styles.nextCard}>
+            <Text style={styles.cardTitle}>Next Step in Your Loop</Text>
+            <Text style={styles.caveat}>
+              Log how your skin feels, review any pacing adjustments, or take a fresh scan under
+              matching lighting.
+            </Text>
+            <View style={styles.actions}>
+              <PrimaryButton
+                title="Check-In & Review"
+                onPress={() => router.push('/check-in')}
+                style={{ flex: 1.2 }}
+              />
+              <SecondaryButton
+                title="Re-Scan"
+                onPress={() => router.push('/(tabs)/scan')}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
         </>
       )}
 
@@ -159,7 +223,7 @@ export default function ProgressScreen() {
           style={{ flex: 1 }}
         />
         <SecondaryButton
-          title="Full Scan History"
+          title="Scan History"
           onPress={() => router.push('/scan-history')}
           style={{ flex: 1 }}
         />
@@ -169,12 +233,22 @@ export default function ProgressScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: SPACING.lg, paddingBottom: 96, gap: 14 },
-  title: { fontFamily: FONTS.heading, fontSize: 28, color: COLORS.textPrimary },
-  caveat: { fontFamily: FONTS.body, fontSize: 12, color: COLORS.textSecondary, lineHeight: 18 },
+  container: {
+    padding: SPACING.lg,
+    paddingBottom: 36,
+    gap: 14,
+    width: '100%',
+    maxWidth: 780,
+    alignSelf: 'center',
+  },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  card: { gap: 12 },
+  card: { gap: 10 },
+  nextCard: { backgroundColor: COLORS.blushSoft, borderColor: '#E8C5CF', gap: 10 },
+  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   cardTitle: { fontFamily: FONTS.headingSemi, fontSize: 18, color: COLORS.textPrimary },
+  scaleTag: { fontFamily: FONTS.bodySemi, fontSize: 11, color: COLORS.textSecondary },
+  deltaNote: { fontFamily: FONTS.bodySemi, fontSize: 12.5, color: COLORS.deepAccent, textAlign: 'center' },
+  caveat: { fontFamily: FONTS.body, fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
   zoneRow: { flexDirection: 'row', gap: 10 },
   zoneBox: {
     flex: 1,
@@ -187,5 +261,13 @@ const styles = StyleSheet.create({
   },
   zoneLabel: { fontFamily: FONTS.bodySemi, fontSize: 14, color: COLORS.deepAccent },
   zoneVal: { fontFamily: FONTS.body, fontSize: 12, color: COLORS.textPrimary },
+  takeawayBox: {
+    backgroundColor: COLORS.beige,
+    borderRadius: RADII.sm,
+    padding: 10,
+    gap: 2,
+  },
+  takeawayLabel: { fontFamily: FONTS.bodySemi, fontSize: 10, letterSpacing: 0.7, color: COLORS.deepAccent },
+  takeawayText: { fontFamily: FONTS.body, fontSize: 12.5, color: COLORS.textPrimary, lineHeight: 18 },
   actions: { flexDirection: 'row', gap: 10 },
 });

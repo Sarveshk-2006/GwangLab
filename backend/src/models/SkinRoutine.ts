@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import type { ProfileSnapshot } from '../services/profileRules';
 
 export interface IRoutineStep {
   order: number;
@@ -8,6 +9,8 @@ export interface IRoutineStep {
   keyIngredients: string[];
   instructions: string;
   explanation?: string;
+  status?: 'active' | 'paused' | 'completed' | 'swapped';
+  introductionDay?: number;
 }
 
 export interface ISkinRoutine extends Document {
@@ -20,6 +23,16 @@ export interface ISkinRoutine extends Document {
   generatedBy: 'ai' | 'custom';
   aiSource?: 'gemini' | 'fallback' | 'custom';
   fallbackUsed?: boolean;
+  profileSnapshot?: ProfileSnapshot;
+  safetyNotes?: string[];
+  planSummary?: {
+    pacing: 'gentle' | 'balanced' | 'progressive';
+    checkInCadence: 'daily' | 'every_other_day' | 'weekly';
+    maxAmSteps: number;
+    maxPmSteps: number;
+    introductionCadence: string;
+    checkInLabel: string;
+  };
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -34,6 +47,12 @@ const routineStepSchema = new Schema<IRoutineStep>(
     keyIngredients: { type: [String], default: [] },
     instructions: { type: String, required: true, trim: true },
     explanation: { type: String, trim: true },
+    status: {
+      type: String,
+      enum: ['active', 'paused', 'completed', 'swapped'],
+      default: 'active',
+    },
+    introductionDay: { type: Number, min: 1, max: 60 },
   },
   { _id: false }
 );
@@ -49,6 +68,9 @@ const skinRoutineSchema = new Schema<ISkinRoutine>(
     generatedBy: { type: String, enum: ['ai', 'custom'], default: 'custom' },
     aiSource: { type: String, enum: ['gemini', 'fallback', 'custom'] },
     fallbackUsed: { type: Boolean, default: false },
+    profileSnapshot: { type: Schema.Types.Mixed },
+    safetyNotes: { type: [String], default: undefined },
+    planSummary: { type: Schema.Types.Mixed },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true, collection: 'skin_routines' }

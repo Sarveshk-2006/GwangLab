@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   apiRequest,
   clearStoredToken,
@@ -11,6 +11,8 @@ export interface UserInfo {
   id: string;
   name: string;
   email: string;
+  avatarDataUrl?: string | null;
+  avatarUpdatedAt?: string | null;
   createdAt?: string;
 }
 
@@ -24,6 +26,12 @@ export interface SkinProfileInfo {
   goals: string[];
   budget?: string;
   routineComplexity?: string;
+  planManagement?: {
+    pacing?: 'gentle' | 'balanced' | 'progressive';
+    checkInCadence?: 'daily' | 'every_other_day' | 'weekly';
+    maxAmSteps?: number;
+    maxPmSteps?: number;
+  };
   onboardingCompleted: boolean;
 }
 
@@ -36,6 +44,7 @@ interface AuthContextValue {
   refreshSession: () => Promise<void>;
   signInWithToken: (token: string, user: UserInfo, profile: SkinProfileInfo | null) => Promise<void>;
   updateSessionToken: (token: string) => Promise<void>;
+  updateUser: (nextUser: UserInfo) => void;
   setSkinProfile: (profile: SkinProfileInfo | null) => void;
   signOut: () => Promise<void>;
 }
@@ -56,40 +65,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSkinProfile(null);
   }, []);
 
-  const refreshSession = useCallback(async () => {
-    try {
-      const cfg = await apiRequest<{ googleEnabled: boolean; googleClientId?: string | null }>(
-        '/auth/config',
-        { timeoutMs: 4000 }
-      ).catch(() => ({
-        googleEnabled: Boolean(process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID),
-        googleClientId: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || null,
-      }));
-      setGoogleEnabled(cfg.googleEnabled);
-      if (cfg.googleClientId) {
-        setGoogleClientId(cfg.googleClientId);
-      }
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
-      const token = await getStoredToken();
-      if (!token) {
+  const refreshSession = useCallback(async () => {
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
+    const task = (async () => {
+      try {
+        const cfg = await apiRequest<{ googleEnabled: boolean; googleClientId?: string | null }>(
+          '/auth/config',
+          { timeoutMs: 4000 }
+        ).catch(() => ({
+          googleEnabled: Boolean(process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID),
+          googleClientId: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || null,
+        }));
+        setGoogleEnabled(cfg.googleEnabled);
+        if (cfg.googleClientId) {
+          setGoogleClientId(cfg.googleClientId);
+        }
+
+        const token = await getStoredToken();
+        if (!token) {
+          setUser(null);
+          setSkinProfile(null);
+          return;
+        }
+
+        const data = await apiRequest<{
+          user: UserInfo;
+          skinProfile: SkinProfileInfo | null;
+        }>('/auth/me', { timeoutMs: 5000 }, handleUnauthorized);
+
+        setUser(data.user);
+        setSkinProfile(data.skinProfile);
+      } catch {
         setUser(null);
         setSkinProfile(null);
-        return;
+      } finally {
+        setLoading(false);
+        refreshInFlightRef.current = null;
       }
-
-      const data = await apiRequest<{
-        user: UserInfo;
-        skinProfile: SkinProfileInfo | null;
-      }>('/auth/me', { timeoutMs: 5000 }, handleUnauthorized);
-
-      setUser(data.user);
-      setSkinProfile(data.skinProfile);
-    } catch {
-      setUser(null);
-      setSkinProfile(null);
-    } finally {
-      setLoading(false);
-    }
+    })();
+    refreshInFlightRef.current = task;
+    return task;
   }, [handleUnauthorized]);
 
   useEffect(() => {
@@ -107,6 +126,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateSessionToken = useCallback(async (token: string) => {
     await setStoredToken(token);
+  }, []);
+
+  const updateUser = useCallback((nextUser: UserInfo) => {
+    setUser((prev) => (prev ? { ...prev, ...nextUser } : nextUser));
   }, []);
 
   const signOut = useCallback(async () => {
@@ -136,6 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshSession,
         signInWithToken,
         updateSessionToken,
+        updateUser,
         setSkinProfile,
         signOut,
       }}

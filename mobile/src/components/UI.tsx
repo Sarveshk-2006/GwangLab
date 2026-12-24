@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -9,7 +11,28 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { COLORS, FONTS, RADII, SPACING } from '../theme/tokens';
+import { COLORS, crossShadow, FONTS, RADII, SPACING, USE_NATIVE_DRIVER } from '../theme/tokens';
+
+function useSpringScale(scaleTo = 0.965) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const onPressIn = () => {
+    Animated.spring(scale, {
+      toValue: scaleTo,
+      friction: 7,
+      tension: 210,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  };
+  const onPressOut = () => {
+    Animated.spring(scale, {
+      toValue: 1,
+      friction: 6,
+      tension: 180,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  };
+  return { scale, onPressIn, onPressOut };
+}
 
 export function Card({
   children,
@@ -34,25 +57,57 @@ export function PrimaryButton({
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
+  const { scale, onPressIn, onPressOut } = useSpringScale(0.968);
+  const isDisabled = Boolean(disabled || loading);
+  const flat = StyleSheet.flatten(style) || {};
+  const wrapperStyle: ViewStyle = {
+    flex: flat.flex,
+    flexGrow: flat.flexGrow,
+    flexShrink: flat.flexShrink,
+    alignSelf: flat.alignSelf,
+    marginTop: flat.marginTop,
+    marginBottom: flat.marginBottom,
+    width: flat.width,
+  };
+  const {
+    flex: _f,
+    flexGrow: _fg,
+    flexShrink: _fs,
+    alignSelf: _as,
+    marginTop: _mt,
+    marginBottom: _mb,
+    width: _w,
+    ...innerStyle
+  } = flat;
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      onPress={onPress}
-      disabled={disabled || loading}
-      style={({ pressed }) => [
-        styles.primaryBtn,
-        (disabled || loading) && styles.btnDisabled,
-        pressed && styles.btnPressed,
-        style,
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator color="#FFFFFF" />
-      ) : (
-        <Text style={styles.primaryBtnText}>{title}</Text>
-      )}
-    </Pressable>
+    <Animated.View style={[wrapperStyle, { transform: [{ scale }] }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ disabled: isDisabled, busy: Boolean(loading) }}
+        onPress={onPress}
+        onPressIn={isDisabled ? undefined : onPressIn}
+        onPressOut={onPressOut}
+        disabled={isDisabled}
+        android_ripple={{ color: 'rgba(255,255,255,0.22)' }}
+        style={({ pressed }) => [
+          styles.primaryBtn,
+          isDisabled && styles.btnDisabled,
+          pressed && Platform.OS === 'ios' && styles.btnPressed,
+          Platform.OS === 'web' && !isDisabled
+            ? ({ cursor: 'pointer' } as unknown as ViewStyle)
+            : undefined,
+          innerStyle,
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Text style={styles.primaryBtnText}>{title}</Text>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -69,21 +124,52 @@ export function SecondaryButton({
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }) {
+  const { scale, onPressIn, onPressOut } = useSpringScale(0.97);
+  const flat = StyleSheet.flatten(style) || {};
+  const wrapperStyle: ViewStyle = {
+    flex: flat.flex,
+    flexGrow: flat.flexGrow,
+    flexShrink: flat.flexShrink,
+    alignSelf: flat.alignSelf,
+    marginTop: flat.marginTop,
+    marginBottom: flat.marginBottom,
+    width: flat.width,
+  };
+  const {
+    flex: _f,
+    flexGrow: _fg,
+    flexShrink: _fs,
+    alignSelf: _as,
+    marginTop: _mt,
+    marginBottom: _mb,
+    width: _w,
+    ...innerStyle
+  } = flat;
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      onPress={onPress}
-      disabled={disabled}
-      style={({ pressed }) => [
-        styles.secondaryBtn,
-        disabled && styles.btnDisabled,
-        pressed && styles.btnPressed,
-        style,
-      ]}
-    >
-      <Text style={[styles.secondaryBtnText, textStyle]}>{title}</Text>
-    </Pressable>
+    <Animated.View style={[wrapperStyle, { transform: [{ scale }] }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ disabled: Boolean(disabled) }}
+        onPress={onPress}
+        onPressIn={disabled ? undefined : onPressIn}
+        onPressOut={onPressOut}
+        disabled={disabled}
+        android_ripple={{ color: 'rgba(168,93,121,0.14)' }}
+        style={({ pressed }) => [
+          styles.secondaryBtn,
+          disabled && styles.btnDisabled,
+          pressed && Platform.OS === 'ios' && styles.btnPressed,
+          Platform.OS === 'web' && !disabled
+            ? ({ cursor: 'pointer' } as unknown as ViewStyle)
+            : undefined,
+          innerStyle,
+        ]}
+      >
+        <Text style={[styles.secondaryBtnText, textStyle]}>{title}</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -96,15 +182,28 @@ export function Chip({
   selected?: boolean;
   onPress?: () => void;
 }) {
+  const { scale, onPressIn, onPressOut } = useSpringScale(0.95);
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[styles.chip, selected && styles.chipSelected]}
-    >
-      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
-    </Pressable>
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        onPress={onPress}
+        onPressIn={onPress ? onPressIn : undefined}
+        onPressOut={onPressOut}
+        android_ripple={{ color: 'rgba(196,119,145,0.18)' }}
+        style={[
+          styles.chip,
+          selected && styles.chipSelected,
+          Platform.OS === 'web' && onPress
+            ? ({ cursor: 'pointer' } as unknown as ViewStyle)
+            : undefined,
+        ]}
+      >
+        <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -162,6 +261,7 @@ const styles = StyleSheet.create({
     padding: SPACING.md + 2,
     borderWidth: 1,
     borderColor: COLORS.border,
+    ...crossShadow({ color: '#C47791', opacity: 0.06, radius: 10, offsetY: 3, elevation: 1 }),
   },
   primaryBtn: {
     backgroundColor: COLORS.deepAccent,
@@ -171,6 +271,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 48,
+    overflow: 'hidden',
+    ...crossShadow({ color: COLORS.deepAccent, opacity: 0.22, radius: 8, offsetY: 4, elevation: 3 }),
   },
   primaryBtnText: {
     color: '#FFFFFF',
@@ -185,6 +287,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 46,
+    overflow: 'hidden',
   },
   secondaryBtnText: {
     color: COLORS.textPrimary,
@@ -206,6 +309,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     minHeight: 36,
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   chipSelected: {
     backgroundColor: COLORS.blush,

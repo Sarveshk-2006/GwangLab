@@ -45,8 +45,8 @@ USER cvuser
 EXPOSE 8001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)" || exit 1
+  CMD python -c "import os, urllib.request; p=os.getenv('PORT','8001'); urllib.request.urlopen(f'http://127.0.0.1:{p}/health', timeout=3)" || exit 1
 
-# Internal network only — do NOT expose port 8001 publicly in production.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]
+# Respects platform-assigned PORT (e.g., 7860 on Hugging Face Spaces Free Docker, 8001 locally).
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8001}"]
 

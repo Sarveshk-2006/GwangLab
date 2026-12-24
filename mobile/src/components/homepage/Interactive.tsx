@@ -7,6 +7,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { crossShadow, USE_NATIVE_DRIVER } from '../../theme/tokens';
 
 /**
  * Smoothly fades and slides content in when mounted.
@@ -29,13 +30,13 @@ export function FadeInSection({
         toValue: 1,
         duration: 520,
         delay,
-        useNativeDriver: true,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(translateY, {
         toValue: 0,
         duration: 520,
         delay,
-        useNativeDriver: true,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]).start();
   }, [delay, opacity, translateY]);
@@ -63,13 +64,10 @@ export function HoverCard({
 
   const hoverStyle: ViewStyle =
     hovered && Platform.OS === 'web'
-      ? ({
+      ? {
           transform: [{ translateY: -4 }],
-          shadowColor: '#C47791',
-          shadowOpacity: 0.22,
-          shadowRadius: 18,
-          shadowOffset: { width: 0, height: 10 },
-        } as ViewStyle)
+          ...crossShadow({ color: '#C47791', opacity: 0.22, radius: 18, offsetY: 10, elevation: 5 }),
+        }
       : {};
 
   const webTransition =
@@ -119,13 +117,10 @@ export function HoverScaleButton({
 
   const hoverStyle: ViewStyle =
     hovered && Platform.OS === 'web'
-      ? ({
+      ? {
           transform: [{ scale: 1.03 }],
-          shadowColor: '#A85D79',
-          shadowOpacity: 0.28,
-          shadowRadius: 14,
-          shadowOffset: { width: 0, height: 6 },
-        } as ViewStyle)
+          ...crossShadow({ color: '#A85D79', opacity: 0.28, radius: 14, offsetY: 6, elevation: 4 }),
+        }
       : {};
 
   const webTransition =
@@ -177,12 +172,12 @@ export function FloatingElement({
         Animated.timing(ty, {
           toValue: -distance,
           duration: duration / 2,
-          useNativeDriver: true,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(ty, {
           toValue: 0,
           duration: duration / 2,
-          useNativeDriver: true,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ])
     );

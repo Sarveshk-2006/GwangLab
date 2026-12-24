@@ -28,6 +28,7 @@
     },
     "android": {
       "package": "com.gwanglab.app",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/gwanglab-logo.png",
         "backgroundColor": "#FFF9F5"

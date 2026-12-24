@@ -1,10 +1,12 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Animated,
   KeyboardAvoidingView,
+  Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -19,24 +21,35 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { apiRequest } from '../../src/api/client';
 import { GwangLabLogo } from '../../src/components/homepage/GwangLabLogo';
-import { FadeInSection } from '../../src/components/homepage/Interactive';
+import {
+  RoseCheckbox,
+  SlidingModeToggle,
+  SpringPressable,
+  SvgIcon,
+  SvgIconName,
+} from '../../src/components/SvgIcons';
 import { SkinProfileInfo, useAuth, UserInfo } from '../../src/context/AuthContext';
+import { COLORS, crossShadow, FONTS, RADII, SPACING, USE_NATIVE_DRIVER } from '../../src/theme/tokens';
 import { signInWithGoogleOAuth } from '../../src/utils/googleAuth';
-import { COLORS, FONTS, RADII, SPACING } from '../../src/theme/tokens';
 
-const PERKS = [
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const PERKS: Array<{ icon: SvgIconName; short: string; title: string; desc: string }> = [
   {
-    icon: 'scan-outline' as const,
+    icon: 'scan',
+    short: 'Zone Scan',
     title: 'Smart Zone Analysis',
     desc: 'Cosmetic insights for T-zone, U-zone & under-eye.',
   },
   {
-    icon: 'flower-outline' as const,
+    icon: 'flower',
+    short: 'AM/PM',
     title: 'Gentle K-Beauty Routines',
     desc: 'AM Protect & PM Repair steps tailored to sensitivities.',
   },
   {
-    icon: 'shield-checkmark-outline' as const,
+    icon: 'shield',
+    short: 'Private',
     title: 'Privacy First',
     desc: 'Photos are never saved without your explicit opt-in.',
   },
@@ -49,22 +62,26 @@ export default function RegisterScreen() {
   const { width } = useWindowDimensions();
   const isWide = width >= 860;
 
+  const nameRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const errorShake = useRef(new Animated.Value(0)).current;
+
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [termsError, setTermsError] = useState(false);
+  const [termsModalOpen, setTermsModalOpen] = useState(false);
   const [focusedField, setFocusedField] = useState<'name' | 'email' | 'password' | null>(null);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
-
-  // Hover & active states
-  const [ctaHovered, setCtaHovered] = useState(false);
-  const [ctaActive, setCtaActive] = useState(false);
-  const [googleHovered, setGoogleHovered] = useState(false);
 
   const passwordStrength = useMemo(() => {
     if (!password) return { score: 0, label: '', color: COLORS.border };
@@ -77,23 +94,55 @@ export default function RegisterScreen() {
     return { score: 3, label: 'Strong', color: COLORS.successText };
   }, [password]);
 
+  const emailInvalid = emailTouched && email.trim().length > 0 && !EMAIL_RE.test(email.trim());
+  const isFormReady =
+    name.trim().length >= 2 && EMAIL_RE.test(email.trim()) && password.length >= 8 && termsAccepted;
+
+  function triggerShake() {
+    errorShake.setValue(0);
+    Animated.sequence([
+      Animated.timing(errorShake, { toValue: 8, duration: 55, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(errorShake, { toValue: -8, duration: 55, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(errorShake, { toValue: 5, duration: 50, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(errorShake, { toValue: -5, duration: 50, useNativeDriver: USE_NATIVE_DRIVER }),
+      Animated.timing(errorShake, { toValue: 0, duration: 45, useNativeDriver: USE_NATIVE_DRIVER }),
+    ]).start();
+  }
+
+  function showError(msg: string) {
+    setError(msg);
+    triggerShake();
+  }
+
+  function handleScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
+    const y = e.nativeEvent.contentOffset.y;
+    if (y > 6 && !scrolled) setScrolled(true);
+    else if (y <= 6 && scrolled) setScrolled(false);
+  }
+
   async function handleRegister() {
     setError('');
     setInfoMsg('');
+    setEmailTouched(true);
+
     if (name.trim().length < 2) {
-      setError('Please enter your name (at least 2 characters).');
+      showError('Please enter your name (at least 2 characters).');
+      nameRef.current?.focus();
       return;
     }
-    if (!email.includes('@')) {
-      setError('Please enter a valid email address.');
+    if (!EMAIL_RE.test(email.trim())) {
+      showError('Please enter a valid email address.');
+      emailRef.current?.focus();
       return;
     }
     if (password.length < 8) {
-      setError('Password must be at least 8 characters.');
+      showError('Password must be at least 8 characters.');
+      passwordRef.current?.focus();
       return;
     }
     if (!termsAccepted) {
-      setError('Please accept the Terms of Use and Privacy Policy to continue.');
+      setTermsError(true);
+      showError('Please accept the Terms of Use and Privacy Policy to continue.');
       return;
     }
 
@@ -120,7 +169,7 @@ export default function RegisterScreen() {
         router.replace('/onboarding');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed');
+      showError(err instanceof Error ? err.message : 'Registration failed');
     } finally {
       setLoading(false);
     }
@@ -137,7 +186,7 @@ export default function RegisterScreen() {
       return;
     }
     if (!clientId) {
-      setError('Google Client ID is missing. Check GOOGLE_CLIENT_ID in backend/.env.');
+      showError('Google Client ID is missing. Check GOOGLE_CLIENT_ID in backend/.env.');
       return;
     }
 
@@ -153,123 +202,135 @@ export default function RegisterScreen() {
         router.replace('/(tabs)/home');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-up failed.');
+      showError(err instanceof Error ? err.message : 'Google sign-up failed.');
     } finally {
       setGoogleLoading(false);
     }
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      {/* Soft pastel pink & peach ambient background */}
-      <View style={styles.orbTop} pointerEvents="none" />
-      <View style={styles.orbBottom} pointerEvents="none" />
+    <SafeAreaView edges={['bottom']} style={styles.safe}>
+      {/* Non-interactive decorative background blobs */}
+      <View style={[styles.bgLayer, { pointerEvents: 'none' }]}>
+        <View style={styles.orbTop} />
+        <View style={styles.orbBottom} />
+      </View>
+
+      {/* Subtle sticky scroll divider right under the Stack header */}
+      <View
+        style={[styles.headerDivider, scrolled && styles.headerDividerVisible, { pointerEvents: 'none' }]}
+      />
 
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
         >
-          {/* Top bar back to landing page */}
-          <View style={styles.topBar}>
-            <Pressable
-              onPress={() => router.replace('/welcome')}
-              accessibilityRole="button"
-              accessibilityLabel="Back to GwangLab Home"
-              style={Platform.OS === 'web' ? ({ cursor: 'pointer' } as unknown as ViewStyle) : undefined}
-            >
-              <GwangLabLogo />
-            </Pressable>
-          </View>
+          {Platform.OS === 'web' && (
+            <View style={styles.topBar}>
+              <Pressable
+                onPress={() => router.replace('/welcome')}
+                accessibilityRole="button"
+                accessibilityLabel="Back to GwangLab Home"
+                style={{ cursor: 'pointer' } as unknown as ViewStyle}
+              >
+                <GwangLabLogo />
+              </Pressable>
+            </View>
+          )}
 
           <View style={styles.centerStage}>
-            <FadeInSection
-              delay={40}
-              style={[styles.cardWrap, isWide && styles.cardWrapWide]}
-            >
+            <View style={[styles.cardWrap, isWide && styles.cardWrapWide]}>
               <View style={[styles.splitShell, isWide && styles.splitShellRow]}>
-                {/* Left Blush Accent Panel (distinct from Login layout) */}
-                <View style={[styles.asidePanel, isWide && styles.asidePanelWide]}>
-                  <View style={styles.asideBadge}>
-                    <Text style={styles.asideBadgeText}>K-BEAUTY COMPANION</Text>
-                  </View>
-                  <Text style={styles.asideTitle}>Begin Your Glass Skin Ritual.</Text>
-                  <Text style={styles.asideSub}>
-                    Join GwangLab to unlock personalized cosmetic skin insights and gentle daily
-                    routines.
-                  </Text>
+                {/* Compact mobile header strip vs. wide desktop split aside */}
+                {isWide ? (
+                  <View style={[styles.asidePanel, styles.asidePanelWide]}>
+                    <View style={styles.asideBadge}>
+                      <Text style={styles.asideBadgeText}>K-BEAUTY COMPANION</Text>
+                    </View>
+                    <Text style={styles.asideTitle}>Begin Your Glass Skin Ritual.</Text>
+                    <Text style={styles.asideSub}>
+                      Join GwangLab to unlock personalized cosmetic skin insights and gentle daily
+                      routines.
+                    </Text>
 
-                  <View style={styles.perksList}>
-                    {PERKS.map((p) => (
-                      <View key={p.title} style={styles.perkRow}>
-                        <View style={styles.perkIcon}>
-                          <Ionicons name={p.icon} size={17} color={COLORS.deepAccent} />
+                    <View style={styles.perksList}>
+                      {PERKS.map((p) => (
+                        <View key={p.title} style={styles.perkRow}>
+                          <View style={styles.perkIcon}>
+                            <SvgIcon name={p.icon} size={17} color={COLORS.deepAccent} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.perkTitle}>{p.title}</Text>
+                            <Text style={styles.perkDesc}>{p.desc}</Text>
+                          </View>
                         </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.perkTitle}>{p.title}</Text>
-                          <Text style={styles.perkDesc}>{p.desc}</Text>
-                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.compactBanner}>
+                    <View style={styles.compactTopRow}>
+                      <View style={styles.asideBadge}>
+                        <Text style={styles.asideBadgeText}>K-BEAUTY COMPANION</Text>
                       </View>
-                    ))}
+                      <Text style={styles.compactTagline}>Glass skin starts here</Text>
+                    </View>
+                    <View style={styles.perkChipRow}>
+                      {PERKS.map((p) => (
+                        <View key={p.short} style={styles.perkChip}>
+                          <View style={styles.perkChipIcon}>
+                            <SvgIcon name={p.icon} size={13} color={COLORS.deepAccent} />
+                          </View>
+                          <Text style={styles.perkChipText} numberOfLines={1}>
+                            {p.short}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
                   </View>
-                </View>
+                )}
 
-                {/* Right Form Panel */}
+                {/* Form Panel */}
                 <View style={[styles.formPanel, isWide && styles.formPanelWide]}>
-                  {/* Interactive Mode Switcher */}
-                  <View style={styles.tabRow}>
-                    <Pressable
-                      onPress={() =>
+                  {/* Animated Sliding Segmented Toggle */}
+                  <SlidingModeToggle
+                    activeIndex={1}
+                    labels={['Log In', 'Create Account']}
+                    onSelect={(idx) => {
+                      if (idx === 0) {
                         router.replace(
                           redirect
                             ? `/auth/login?redirect=${encodeURIComponent(redirect)}`
                             : '/auth/login'
-                        )
+                        );
                       }
-                      style={[
-                        styles.tabBtn,
-                        Platform.OS === 'web'
-                          ? ({ cursor: 'pointer' } as unknown as ViewStyle)
-                          : undefined,
-                      ]}
-                    >
-                      <Text style={styles.tabText}>Log In</Text>
-                    </Pressable>
-                    <View style={[styles.tabBtn, styles.tabBtnActive]}>
-                      <Text style={styles.tabTextActive}>Create Account</Text>
-                    </View>
-                  </View>
+                    }}
+                  />
 
                   <View style={styles.headerText}>
                     <Text style={styles.title}>Create Your Account</Text>
                     <Text style={styles.subtitle}>
-                      Start with a quick sign-up — takes less than a minute.
+                      Takes less than a minute — personalized insights await.
                     </Text>
                   </View>
 
-                  {/* Web-only Google Sign-Up Option */}
                   {Platform.OS === 'web' && googleEnabled ? (
                     <>
                       <View style={styles.socialRow}>
-                        <Pressable
-                          accessibilityRole="button"
+                        <SpringPressable
                           accessibilityLabel="Sign up with Google"
                           onPress={handleGoogleSignUp}
                           disabled={googleLoading}
-                          onHoverIn={() => setGoogleHovered(true)}
-                          onHoverOut={() => setGoogleHovered(false)}
-                          style={[
-                            styles.socialBtn,
-                            {
-                              transition: 'background-color 200ms ease, border-color 200ms ease',
-                              cursor: 'pointer',
-                            } as unknown as ViewStyle,
-                            googleHovered && styles.socialBtnHover,
-                          ]}
+                          style={styles.socialBtn}
                         >
                           {googleLoading ? (
                             <ActivityIndicator size="small" color={COLORS.deepAccent} />
@@ -279,7 +340,7 @@ export default function RegisterScreen() {
                               <Text style={styles.socialBtnText}>Sign up with Google</Text>
                             </>
                           )}
-                        </Pressable>
+                        </SpringPressable>
                       </View>
 
                       <View style={styles.dividerRow}>
@@ -291,86 +352,137 @@ export default function RegisterScreen() {
                   ) : null}
 
                   {error ? (
-                    <View style={styles.errorBox}>
-                      <Ionicons name="alert-circle-outline" size={18} color={COLORS.danger} />
+                    <Animated.View
+                      style={[styles.errorBox, { transform: [{ translateX: errorShake }] }]}
+                    >
+                      <SvgIcon name="alert" size={18} color={COLORS.danger} />
                       <Text style={styles.errorText}>{error}</Text>
-                    </View>
+                    </Animated.View>
                   ) : null}
 
                   {infoMsg ? (
                     <View style={styles.infoBox}>
-                      <Ionicons
-                        name="information-circle-outline"
-                        size={18}
-                        color={COLORS.deepAccent}
-                      />
+                      <SvgIcon name="info" size={18} color={COLORS.deepAccent} />
                       <Text style={styles.infoText}>{infoMsg}</Text>
                     </View>
                   ) : null}
 
-                  {/* Name Field */}
+                  {/* Full Name Field */}
                   <View style={styles.field}>
                     <Text style={styles.label}>Full Name</Text>
-                    <View
+                    <Pressable
+                      onPress={() => nameRef.current?.focus()}
                       style={[
                         styles.inputShell,
                         focusedField === 'name' && styles.inputShellFocused,
                       ]}
                     >
-                      <Ionicons
-                        name="person-outline"
-                        size={18}
-                        color={focusedField === 'name' ? COLORS.deepAccent : COLORS.textSecondary}
-                      />
+                      <View style={{ pointerEvents: 'none' }}>
+                        <SvgIcon
+                          name="person"
+                          size={18}
+                          color={
+                            focusedField === 'name' ? COLORS.deepAccent : COLORS.textSecondary
+                          }
+                        />
+                      </View>
                       <TextInput
+                        ref={nameRef}
                         style={styles.input}
                         value={name}
-                        onChangeText={setName}
+                        onChangeText={(text) => {
+                          setName(text);
+                          if (error) setError('');
+                        }}
                         onFocus={() => setFocusedField('name')}
-                        onBlur={() => setFocusedField(null)}
+                        onBlur={() => setFocusedField((prev) => (prev === 'name' ? null : prev))}
                         placeholder="Your name"
-                        placeholderTextColor={COLORS.textSecondary}
+                        placeholderTextColor="#9D8D90"
+                        editable
+                        autoCapitalize="words"
+                        autoCorrect={false}
+                        autoComplete="name"
+                        textContentType="name"
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                        onSubmitEditing={() => emailRef.current?.focus()}
+                        cursorColor={COLORS.deepAccent}
+                        selectionColor={COLORS.blush}
                       />
-                    </View>
+                    </Pressable>
                   </View>
 
                   {/* Email Field */}
                   <View style={styles.field}>
                     <Text style={styles.label}>Email Address</Text>
-                    <View
+                    <Pressable
+                      onPress={() => emailRef.current?.focus()}
                       style={[
                         styles.inputShell,
                         focusedField === 'email' && styles.inputShellFocused,
+                        emailInvalid && styles.inputShellError,
                       ]}
                     >
-                      <Ionicons
-                        name="mail-outline"
-                        size={18}
-                        color={focusedField === 'email' ? COLORS.deepAccent : COLORS.textSecondary}
-                      />
+                      <View style={{ pointerEvents: 'none' }}>
+                        <SvgIcon
+                          name="mail"
+                          size={18}
+                          color={
+                            emailInvalid
+                              ? COLORS.danger
+                              : focusedField === 'email'
+                              ? COLORS.deepAccent
+                              : COLORS.textSecondary
+                          }
+                        />
+                      </View>
                       <TextInput
+                        ref={emailRef}
                         style={styles.input}
                         value={email}
-                        onChangeText={setEmail}
+                        onChangeText={(text) => {
+                          setEmail(text);
+                          if (error) setError('');
+                        }}
                         onFocus={() => setFocusedField('email')}
-                        onBlur={() => setFocusedField(null)}
+                        onBlur={() => {
+                          setFocusedField((prev) => (prev === 'email' ? null : prev));
+                          setEmailTouched(true);
+                        }}
                         placeholder="you@example.com"
-                        placeholderTextColor={COLORS.textSecondary}
+                        placeholderTextColor="#9D8D90"
+                        editable
                         autoCapitalize="none"
+                        autoCorrect={false}
+                        autoComplete="email"
+                        textContentType="emailAddress"
                         keyboardType="email-address"
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                        onSubmitEditing={() => passwordRef.current?.focus()}
+                        cursorColor={COLORS.deepAccent}
+                        selectionColor={COLORS.blush}
                       />
-                    </View>
+                    </Pressable>
+                    {emailInvalid ? (
+                      <Text style={styles.inlineError}>Please enter a valid email address.</Text>
+                    ) : null}
                   </View>
 
-                  {/* Password Field with Strength Meter */}
+                  {/* Password Field with Eye Toggle & Strength Meter */}
                   <View style={styles.field}>
                     <View style={styles.labelRow}>
                       <Text style={styles.label}>Password</Text>
-                      {password.length > 0 && (
-                        <Text style={[styles.strengthText, { color: passwordStrength.color }]}>
-                          {passwordStrength.label}
-                        </Text>
-                      )}
+                      <Text
+                        style={[
+                          styles.strengthText,
+                          { color: password.length > 0 ? passwordStrength.color : COLORS.textSecondary },
+                        ]}
+                      >
+                        {password.length > 0
+                          ? `${passwordStrength.label} (${password.length}/8+)`
+                          : 'Min 8 characters'}
+                      </Text>
                     </View>
                     <View
                       style={[
@@ -378,38 +490,51 @@ export default function RegisterScreen() {
                         focusedField === 'password' && styles.inputShellFocused,
                       ]}
                     >
-                      <Ionicons
-                        name="lock-closed-outline"
-                        size={18}
-                        color={
-                          focusedField === 'password' ? COLORS.deepAccent : COLORS.textSecondary
-                        }
-                      />
+                      <View style={{ pointerEvents: 'none' }}>
+                        <SvgIcon
+                          name="lock"
+                          size={18}
+                          color={
+                            focusedField === 'password' ? COLORS.deepAccent : COLORS.textSecondary
+                          }
+                        />
+                      </View>
                       <TextInput
+                        ref={passwordRef}
                         style={styles.input}
                         value={password}
-                        onChangeText={setPassword}
+                        onChangeText={(text) => {
+                          setPassword(text);
+                          if (error) setError('');
+                        }}
                         onFocus={() => setFocusedField('password')}
-                        onBlur={() => setFocusedField(null)}
+                        onBlur={() =>
+                          setFocusedField((prev) => (prev === 'password' ? null : prev))
+                        }
                         placeholder="Minimum 8 characters"
-                        placeholderTextColor={COLORS.textSecondary}
+                        placeholderTextColor="#9D8D90"
+                        editable
                         secureTextEntry={!showPassword}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        autoComplete="password-new"
+                        textContentType="newPassword"
+                        returnKeyType="done"
+                        onSubmitEditing={handleRegister}
+                        cursorColor={COLORS.deepAccent}
+                        selectionColor={COLORS.blush}
                       />
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                         onPress={() => setShowPassword((v) => !v)}
-                        hitSlop={8}
-                        style={
-                          Platform.OS === 'web'
-                            ? ({ cursor: 'pointer' } as unknown as ViewStyle)
-                            : undefined
-                        }
+                        hitSlop={10}
+                        style={styles.eyeBtn}
                       >
-                        <Ionicons
-                          name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                        <SvgIcon
+                          name={showPassword ? 'eyeOff' : 'eye'}
                           size={19}
-                          color={COLORS.textSecondary}
+                          color={showPassword ? COLORS.deepAccent : COLORS.textSecondary}
                         />
                       </Pressable>
                     </View>
@@ -433,63 +558,44 @@ export default function RegisterScreen() {
                     )}
                   </View>
 
-                  {/* Terms Checkbox */}
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: termsAccepted }}
-                    onPress={() => setTermsAccepted((v) => !v)}
-                    style={[
-                      styles.termsRow,
-                      Platform.OS === 'web'
-                        ? ({ cursor: 'pointer' } as unknown as ViewStyle)
-                        : undefined,
-                    ]}
-                  >
-                    <Ionicons
-                      name={termsAccepted ? 'checkbox' : 'square-outline'}
-                      size={21}
-                      color={termsAccepted ? COLORS.deepAccent : COLORS.textSecondary}
-                    />
-                    <Text style={styles.termsText}>
-                      I accept the GwangLab Terms of Use and Privacy Policy (cosmetic skincare
-                      insights only, not medical advice).
-                    </Text>
-                  </Pressable>
+                  {/* Crisp Visible Font-Free Terms Checkbox + Modal Link */}
+                  <View>
+                    <RoseCheckbox
+                      checked={termsAccepted}
+                      hasError={termsError}
+                      accessibilityLabel="Accept GwangLab Terms of Use and Privacy Policy"
+                      onToggle={() => {
+                        setTermsAccepted((v) => {
+                          const next = !v;
+                          if (next) setTermsError(false);
+                          return next;
+                        });
+                        if (error.includes('Terms')) setError('');
+                      }}
+                    >
+                      <Text style={styles.termsText}>
+                        I accept the GwangLab{' '}
+                        <Text
+                          style={styles.termsLink}
+                          onPress={() => setTermsModalOpen(true)}
+                        >
+                          Terms of Use &amp; Privacy Policy
+                        </Text>{' '}
+                        (cosmetic skincare insights only, not medical advice).
+                      </Text>
+                    </RoseCheckbox>
+                    {termsError && !termsAccepted ? (
+                      <Text style={styles.termsHint}>Please check the box above to continue.</Text>
+                    ) : null}
+                  </View>
 
-                  {/* Primary Create Account CTA */}
-                  <Pressable
-                    accessibilityRole="button"
+                  {/* Primary Create Account CTA (visually muted until ready) */}
+                  <SpringPressable
                     accessibilityLabel="Create Account"
                     onPress={handleRegister}
-                    onPressIn={() => setCtaActive(true)}
-                    onPressOut={() => setCtaActive(false)}
-                    onHoverIn={() => setCtaHovered(true)}
-                    onHoverOut={() => {
-                      setCtaHovered(false);
-                      setCtaActive(false);
-                    }}
                     disabled={loading}
-                    style={[
-                      styles.ctaButton,
-                      Platform.OS === 'web'
-                        ? ({
-                            backgroundImage: ctaHovered
-                              ? 'linear-gradient(135deg, #C47791 0%, #9E536F 100%)'
-                              : 'linear-gradient(135deg, #D58FA6 0%, #C47791 100%)',
-                            transition:
-                              'transform 250ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 250ms ease',
-                            cursor: 'pointer',
-                          } as unknown as ViewStyle)
-                        : undefined,
-                      ctaHovered && {
-                        transform: [{ scale: 1.02 }],
-                        shadowColor: '#C47791',
-                        shadowOpacity: 0.45,
-                        shadowRadius: 18,
-                        shadowOffset: { width: 0, height: 6 },
-                      },
-                      ctaActive && { transform: [{ scale: 0.98 }] },
-                    ]}
+                    scaleTo={0.97}
+                    style={[styles.ctaButton, !isFormReady && styles.ctaButtonMuted]}
                   >
                     {loading ? (
                       <ActivityIndicator color="#FFFFFF" />
@@ -499,13 +605,66 @@ export default function RegisterScreen() {
                         <Text style={styles.ctaArrow}>→</Text>
                       </>
                     )}
-                  </Pressable>
+                  </SpringPressable>
                 </View>
               </View>
-            </FadeInSection>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Tappable Terms & Privacy Preview Modal */}
+      <Modal
+        visible={termsModalOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setTermsModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <SvgIcon name="shield" size={20} color={COLORS.deepAccent} />
+              <Text style={styles.modalTitle}>Terms &amp; Privacy Summary</Text>
+            </View>
+            <ScrollView style={{ maxHeight: 280 }} showsVerticalScrollIndicator={false}>
+              <Text style={styles.modalBody}>
+                • <Text style={styles.modalBold}>Cosmetic Guidance Only:</Text> GwangLab provides
+                visual cosmetic skincare insights from facial photos — it is not a medical device
+                and does not diagnose, treat, or prevent any skin condition.
+                {'\n\n'}• <Text style={styles.modalBold}>Photo Privacy:</Text> Analysis runs on
+                GwangLab&apos;s server and photos are discarded immediately unless you explicitly
+                opt in to retain a photo on a scan.
+                {'\n\n'}• <Text style={styles.modalBold}>AI Companion:</Text> Only your skin
+                profile, metric scores, and questions (never raw photos) are sent to Google Gemini
+                when using AI features.
+                {'\n\n'}• <Text style={styles.modalBold}>Full Control:</Text> You can export or
+                permanently delete your account and all data anytime in Settings.
+              </Text>
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <SpringPressable
+                accessibilityLabel="Close terms modal"
+                onPress={() => setTermsModalOpen(false)}
+                style={styles.modalCloseBtn}
+              >
+                <Text style={styles.modalCloseText}>Close</Text>
+              </SpringPressable>
+              <SpringPressable
+                accessibilityLabel="Accept terms and close"
+                onPress={() => {
+                  setTermsAccepted(true);
+                  setTermsError(false);
+                  setTermsModalOpen(false);
+                  if (error.includes('Terms')) setError('');
+                }}
+                style={styles.modalAcceptBtn}
+              >
+                <Text style={styles.modalAcceptText}>Accept &amp; Close</Text>
+              </SpringPressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -534,11 +693,23 @@ function GoogleIcon() {
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   safe: {
     flex: 1,
     backgroundColor: COLORS.background,
     position: 'relative',
+  },
+  bgLayer: {
+    ...StyleSheet.absoluteFillObject,
     overflow: 'hidden',
+  },
+  headerDivider: {
+    height: 1,
+    backgroundColor: 'transparent',
+    zIndex: 10,
+  },
+  headerDividerVisible: {
+    backgroundColor: '#EBD4DC',
   },
   orbTop: {
     position: 'absolute',
@@ -562,20 +733,21 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: SPACING.lg,
-    paddingBottom: SPACING.xl,
+    paddingHorizontal: SPACING.md + 2,
+    paddingTop: Platform.OS === 'web' ? SPACING.sm : 8,
+    paddingBottom: SPACING.xl + 16,
   },
   topBar: {
     maxWidth: 1120,
     width: '100%',
     alignSelf: 'center',
-    paddingVertical: 16,
+    paddingVertical: 14,
   },
   centerStage: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
+    justifyContent: Platform.OS === 'web' ? 'center' : 'flex-start',
+    paddingTop: Platform.OS === 'web' ? 8 : 4,
   },
   cardWrap: {
     width: '100%',
@@ -585,20 +757,67 @@ const styles = StyleSheet.create({
     maxWidth: 880,
   },
   splitShell: {
-    backgroundColor: 'rgba(255, 253, 251, 0.94)',
-    borderRadius: 28,
+    backgroundColor: 'rgba(255, 253, 251, 0.96)',
+    borderRadius: 26,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: '#EED6DF',
-    shadowColor: '#C47791',
-    shadowOpacity: 0.14,
-    shadowRadius: 22,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 6,
+    ...crossShadow({ color: '#C47791', opacity: 0.14, radius: 20, offsetY: 10, elevation: 4 }),
   },
   splitShellRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
+  },
+  compactBanner: {
+    backgroundColor: COLORS.blushSoft,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EED6DF',
+    gap: 9,
+  },
+  compactTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  compactTagline: {
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+  },
+  perkChipRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  perkChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: COLORS.ivory,
+    borderWidth: 1,
+    borderColor: '#EED6DF',
+    borderRadius: RADII.pill,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  perkChipIcon: {
+    width: 19,
+    height: 19,
+    borderRadius: 9.5,
+    backgroundColor: COLORS.blush,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  perkChipText: {
+    fontFamily: FONTS.bodySemi,
+    fontSize: 10.5,
+    color: COLORS.textPrimary,
+    flexShrink: 0,
   },
   asidePanel: {
     backgroundColor: COLORS.blushSoft,
@@ -619,12 +838,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     backgroundColor: COLORS.blush,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 3,
     borderRadius: RADII.pill,
   },
   asideBadgeText: {
     fontFamily: FONTS.headingSemi,
-    fontSize: 10,
+    fontSize: 9.5,
     letterSpacing: 0.9,
     color: COLORS.deepAccent,
   },
@@ -654,6 +873,8 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: 17,
     backgroundColor: COLORS.ivory,
+    borderWidth: 1,
+    borderColor: '#E8C5CF',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -669,47 +890,17 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   formPanel: {
-    padding: 22,
-    gap: 12,
+    padding: 18,
+    gap: 11,
   },
   formPanelWide: {
     flex: 1.12,
     padding: 26,
   },
-  tabRow: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.blushSoft,
-    borderRadius: RADII.pill,
-    padding: 4,
-    gap: 4,
-  },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-  },
-  tabBtnActive: {
-    backgroundColor: COLORS.surface,
-    shadowColor: '#C47791',
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  tabText: {
-    fontFamily: FONTS.bodyMedium,
-    fontSize: 13,
-    color: COLORS.textSecondary,
-  },
-  tabTextActive: {
-    fontFamily: FONTS.headingSemi,
-    fontSize: 13,
-    color: COLORS.textPrimary,
-  },
   headerText: { gap: 2 },
   title: {
     fontFamily: FONTS.heading,
-    fontSize: 22,
+    fontSize: 21,
     color: COLORS.textPrimary,
   },
   subtitle: {
@@ -733,10 +924,6 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     minHeight: 42,
     paddingHorizontal: 14,
-  },
-  socialBtnHover: {
-    backgroundColor: COLORS.blushSoft,
-    borderColor: COLORS.accent,
   },
   socialBtnText: {
     fontFamily: FONTS.bodySemi,
@@ -768,7 +955,7 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     padding: 10,
   },
-  errorText: { flex: 1, fontFamily: FONTS.bodyMedium, fontSize: 12.5, color: COLORS.danger },
+  errorText: { flex: 1, fontFamily: FONTS.bodyMedium, fontSize: 12, color: COLORS.danger },
   infoBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -779,74 +966,95 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     padding: 10,
   },
-  infoText: { flex: 1, fontFamily: FONTS.bodyMedium, fontSize: 12.5, color: COLORS.textPrimary },
-  field: { gap: 5 },
+  infoText: { flex: 1, fontFamily: FONTS.bodyMedium, fontSize: 12, color: COLORS.textPrimary },
+  field: { gap: 4 },
   labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   label: { fontFamily: FONTS.bodySemi, fontSize: 12.5, color: COLORS.textPrimary },
-  strengthText: { fontFamily: FONTS.bodySemi, fontSize: 11.5 },
+  strengthText: { fontFamily: FONTS.bodySemi, fontSize: 11 },
   inputShell: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
+    borderWidth: 1.4,
     borderColor: COLORS.border,
     borderRadius: RADII.md,
-    paddingHorizontal: 14,
-    minHeight: 46,
+    paddingHorizontal: 13,
+    minHeight: 49,
   },
   inputShellFocused: {
     borderColor: COLORS.accent,
     backgroundColor: '#FFFFFF',
-    shadowColor: '#C47791',
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
+    ...crossShadow({ color: '#C47791', opacity: 0.16, radius: 8, offsetY: 2, elevation: 2 }),
+  },
+  inputShellError: {
+    borderColor: COLORS.danger,
+    backgroundColor: '#FFF9FA',
   },
   input: {
     flex: 1,
+    minHeight: 48,
     fontFamily: FONTS.body,
-    fontSize: 14,
+    fontSize: 14.5,
     color: COLORS.textPrimary,
-    paddingVertical: 9,
+    paddingVertical: 10,
+    textAlignVertical: 'center',
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as ViewStyle) : {}),
+  },
+  eyeBtn: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 17,
+  },
+  inlineError: {
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 11.5,
+    color: COLORS.danger,
   },
   strengthTrack: {
     flexDirection: 'row',
     gap: 6,
-    marginTop: 3,
+    marginTop: 2,
   },
   strengthBar: {
     flex: 1,
     height: 4,
     borderRadius: 2,
   },
-  termsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'flex-start',
-    paddingVertical: 2,
-  },
   termsText: {
-    flex: 1,
     fontFamily: FONTS.body,
     fontSize: 12,
     lineHeight: 17,
     color: COLORS.textSecondary,
+  },
+  termsLink: {
+    fontFamily: FONTS.bodySemi,
+    color: COLORS.deepAccent,
+    textDecorationLine: 'underline',
+  },
+  termsHint: {
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 11.5,
+    color: COLORS.danger,
+    marginLeft: 33,
+    marginTop: 2,
   },
   ctaButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 48,
+    minHeight: 50,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.accent,
-    shadowColor: '#C47791',
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
+    backgroundColor: COLORS.deepAccent,
+    ...crossShadow({ color: COLORS.deepAccent, opacity: 0.28, radius: 10, offsetY: 5, elevation: 3 }),
     marginTop: 2,
+  },
+  ctaButtonMuted: {
+    backgroundColor: '#D8B3C1',
+    ...crossShadow({ color: COLORS.deepAccent, opacity: 0.08, radius: 6, offsetY: 2, elevation: 0 }),
   },
   ctaText: {
     fontFamily: FONTS.headingSemi,
@@ -856,6 +1064,72 @@ const styles = StyleSheet.create({
   ctaArrow: {
     fontFamily: FONTS.headingSemi,
     fontSize: 15,
+    color: '#FFFFFF',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(73, 59, 61, 0.45)',
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  modalCard: {
+    backgroundColor: COLORS.ivory,
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#EED6DF',
+    gap: 12,
+    ...crossShadow({ color: '#493B3D', opacity: 0.2, radius: 16, offsetY: 8, elevation: 8 }),
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modalTitle: {
+    fontFamily: FONTS.headingSemi,
+    fontSize: 17,
+    color: COLORS.textPrimary,
+  },
+  modalBody: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
+  },
+  modalBold: {
+    fontFamily: FONTS.bodySemi,
+    color: COLORS.textPrimary,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  modalCloseBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.beige,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: {
+    fontFamily: FONTS.bodySemi,
+    fontSize: 13.5,
+    color: COLORS.textPrimary,
+  },
+  modalAcceptBtn: {
+    flex: 1.4,
+    minHeight: 44,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.deepAccent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalAcceptText: {
+    fontFamily: FONTS.bodySemi,
+    fontSize: 13.5,
     color: '#FFFFFF',
   },
 });

@@ -6,6 +6,13 @@ import { SkinScan } from '../models/SkinScan';
 import { User } from '../models/User';
 import { ZoneAnalysis } from '../models/ZoneAnalysis';
 import { AppError } from '../utils/validation';
+import {
+  ActiveGroup,
+  extractActiveGroups,
+  PlanManagementInput,
+  ResolvedPlanManagement,
+  resolvePlanManagement,
+} from './profileRules';
 
 export interface ZoneSummaryContext {
   zone: string;
@@ -32,6 +39,8 @@ export interface UserSkincareContext {
     budget?: string;
     routineComplexity?: string;
     currentRoutine?: string;
+    planManagement?: ResolvedPlanManagement;
+    detectedCurrentActives?: ActiveGroup[];
   } | null;
   latestScan?: {
     scanDate: string;
@@ -168,17 +177,28 @@ export function shapeUserSkincareContext(input: ShapeContextInput): UserSkincare
       ? createdAt.slice(0, 10)
       : '';
 
+  const profileSkinType = sanitizeUserText(profile?.skinType, 40) || undefined;
+  const profileComplexity = sanitizeUserText(profile?.routineComplexity, 60) || undefined;
+  const profileCurrentRoutine = sanitizeUserText(profile?.currentRoutine, 240) || undefined;
+  const rawPlanMgmt = (profile?.planManagement as PlanManagementInput | undefined) || undefined;
+
   return {
     profile: profile
       ? {
           ageRange: sanitizeUserText(profile.ageRange, 40) || undefined,
-          skinType: sanitizeUserText(profile.skinType, 40) || undefined,
+          skinType: profileSkinType,
           concerns: sanitizeStringList(profile.concerns),
           sensitivities: sanitizeStringList(profile.sensitivities),
           goals: sanitizeStringList(profile.goals),
           budget: sanitizeUserText(profile.budget, 60) || undefined,
-          routineComplexity: sanitizeUserText(profile.routineComplexity, 60) || undefined,
-          currentRoutine: sanitizeUserText(profile.currentRoutine, 240) || undefined,
+          routineComplexity: profileComplexity,
+          currentRoutine: profileCurrentRoutine,
+          planManagement: resolvePlanManagement({
+            planManagement: rawPlanMgmt,
+            routineComplexity: profileComplexity,
+            skinType: profileSkinType,
+          }),
+          detectedCurrentActives: extractActiveGroups(profileCurrentRoutine),
         }
       : null,
     latestScan: scan
@@ -256,7 +276,9 @@ export async function buildUserSkincareContext(
 
   const [profile, targetScan, routines, userFavs] = await Promise.all([
     SkinProfile.findOne({ userId })
-      .select('ageRange skinType concerns sensitivities goals budget routineComplexity currentRoutine')
+      .select(
+        'ageRange skinType concerns sensitivities goals budget routineComplexity currentRoutine planManagement'
+      )
       .lean(),
     scanQuery,
     SkinRoutine.find({ userId, isActive: true })

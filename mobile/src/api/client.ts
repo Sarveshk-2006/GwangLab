@@ -4,9 +4,16 @@ import { normalizeApiBaseUrl } from '../utils/apiUrl';
 
 const TOKEN_KEY = 'gwanglab_auth_token';
 const DEFAULT_API_URL =
-  Platform.OS === 'android' ? 'http://10.0.2.2:5000/api' : 'http://localhost:5000/api';
+  Platform.OS === 'android' ? 'http://10.0.2.2:5000/api' : 'http://127.0.0.1:5000/api';
 
 export const API_URL = normalizeApiBaseUrl(process.env.EXPO_PUBLIC_API_URL, DEFAULT_API_URL);
+
+export function isNetworkUnavailableError(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    (err.code === 'NETWORK_UNAVAILABLE' || err.code === 'REQUEST_TIMEOUT' || err.status === 0)
+  );
+}
 
 export async function getStoredToken(): Promise<string | null> {
   if (Platform.OS === 'web') {
@@ -170,7 +177,11 @@ export async function apiRequest<T>(
         'REQUEST_TIMEOUT'
       );
     }
-    throw err;
+    throw new ApiError(
+      'Unable to reach the GwangLab server. Verify the backend is running and try again.',
+      0,
+      'NETWORK_UNAVAILABLE'
+    );
   } finally {
     if (timer) clearTimeout(timer);
   }

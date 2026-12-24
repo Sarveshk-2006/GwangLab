@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UserSkincareContext } from './contextService';
+import { evaluatePeriodRules, getSkinTypeRules, resolvePlanManagement } from './profileRules';
 
 export const routineStepSchema = z.object({
   order: z.number().int().min(1).max(10),
@@ -141,13 +142,6 @@ function pickSafeIngredients(
   return safeFallback.length > 0 ? [safeFallback[0]] : ['Water-based Humectants'];
 }
 
-function targetStepCount(complexity?: string): number {
-  const low = (complexity || '').toLowerCase();
-  if (low.includes('minimal') || low.includes('simple') || low.includes('3')) return 3;
-  if (low.includes('detailed') || low.includes('full') || low.includes('6')) return 6;
-  return 4;
-}
-
 function heroIngredientsForContext(ctx: UserSkincareContext): {
   label: string;
   amSerum: string[];
@@ -193,16 +187,25 @@ function heroIngredientsForContext(ctx: UserSkincareContext): {
  */
 export function buildFallbackRoutines(ctx: UserSkincareContext): GeneratedRoutinesOutput {
   const blocked = expandSensitivityTerms(ctx.profile?.sensitivities || []);
-  const stepsCount = targetStepCount(ctx.profile?.routineComplexity);
+  const plan =
+    ctx.profile?.planManagement ||
+    resolvePlanManagement({
+      routineComplexity: ctx.profile?.routineComplexity,
+      skinType: ctx.profile?.skinType,
+    });
+  const skinRules = getSkinTypeRules(ctx.profile?.skinType);
+  const amCount = plan.maxAmSteps;
+  const pmCount = plan.maxPmSteps;
   const hero = heroIngredientsForContext(ctx);
   const budgetNote = ctx.profile?.budget ? ` Aligned with a ${ctx.profile.budget} preference.` : '';
+  const skinNote = skinRules.notes[0] ? ` ${skinRules.notes[0]}` : '';
   const conf = ctx.latestScan?.confidence;
   const confCaveat =
     conf && (conf.level === 'medium' || conf.level === 'low')
       ? ` Capture confidence was ${conf.level} (${conf.score}/100), so consider retaking a straight-on well-lit scan.`
       : '';
 
-  const baseRationale = `Rule-based K-beauty guide focusing on ${hero.label} (used while AI service is temporarily unavailable).${budgetNote}${confCaveat}`;
+  const baseRationale = `Rule-based K-beauty guide focusing on ${hero.label} (${plan.pacing} pacing; ${plan.checkInLabel}).${budgetNote}${skinNote}${confCaveat}`;
 
   const amPool = [
     {
@@ -257,10 +260,12 @@ export function buildFallbackRoutines(ctx: UserSkincareContext): GeneratedRoutin
   };
 
   let amSelected: typeof amPool = [];
-  if (stepsCount === 3) {
+  if (amCount <= 3) {
     amSelected = [amPool[0], amPool[4], sunscreenStep];
-  } else if (stepsCount === 4) {
+  } else if (amCount === 4) {
     amSelected = [amPool[0], amPool[3], amPool[4], sunscreenStep];
+  } else if (amCount === 5) {
+    amSelected = [amPool[0], amPool[1], amPool[3], amPool[4], sunscreenStep];
   } else {
     amSelected = [...amPool.slice(0, 5), sunscreenStep];
   }
@@ -317,13 +322,15 @@ export function buildFallbackRoutines(ctx: UserSkincareContext): GeneratedRoutin
   ];
 
   const pmSelected =
-    stepsCount === 3
+    pmCount <= 3
       ? [pmPool[0], pmPool[3], pmPool[4]]
-      : stepsCount === 4
+      : pmCount === 4
       ? [pmPool[0], pmPool[1], pmPool[3], pmPool[4]]
+      : pmCount === 5
+      ? pmPool.slice(0, 5)
       : pmPool.slice(0, 6);
 
-  return generatedRoutinesSchema.parse({
+  const built = generatedRoutinesSchema.parse({
     am: {
       name: 'Morning Protect Routine',
       rationale: baseRationale.slice(0, 580),
@@ -331,13 +338,28 @@ export function buildFallbackRoutines(ctx: UserSkincareContext): GeneratedRoutin
     },
     pm: {
       name: 'Evening Repair Routine',
-      rationale: `Overnight comfort and ${hero.label} (rule-based guide while AI is unavailable).${confCaveat}`.slice(
+      rationale: `Overnight comfort and ${hero.label} — ${plan.introductionCadence}${confCaveat}`.slice(
         0,
         580
       ),
       steps: pmSelected.map((s, idx) => ({ ...s, order: idx + 1 })),
     },
   });
+
+  // Safety guarantee: verify generated fallback never introduces active clashes or skin-type blocks
+  const amCheck = evaluatePeriodRules('AM', built.am.steps, {
+    skinType: ctx.profile?.skinType,
+    currentRoutine: ctx.profile?.currentRoutine,
+  });
+  const pmCheck = evaluatePeriodRules('PM', built.pm.steps, {
+    skinType: ctx.profile?.skinType,
+    currentRoutine: ctx.profile?.currentRoutine,
+  });
+  if (amCheck.blockingConflicts.length > 0 || pmCheck.blockingConflicts.length > 0) {
+    throw new Error('Fallback routine violated safety rules');
+  }
+
+  return built;
 }
 
 /**

@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import type { ProfileSnapshot } from '../services/profileRules';
 
 export interface IScanQualityIssue {
   code: string;
@@ -51,6 +52,7 @@ export interface ISkinScan extends Document {
   faceOvalPolygon?: number[][];
   zonePolygons?: Record<string, number[][]>;
   scoringWeights?: Record<string, number>;
+  profileSnapshot?: ProfileSnapshot;
   disclaimer?: string;
   landmarksSummary?: {
     foreheadCenter: { x: number; y: number };
@@ -125,6 +127,7 @@ const skinScanSchema = new Schema<ISkinScan>(
     faceOvalPolygon: { type: [[Number]], default: undefined },
     zonePolygons: { type: Schema.Types.Mixed },
     scoringWeights: { type: Schema.Types.Mixed },
+    profileSnapshot: { type: Schema.Types.Mixed },
     disclaimer: { type: String },
     landmarksSummary: {
       foreheadCenter: pointSchema,

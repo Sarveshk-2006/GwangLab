@@ -8,6 +8,7 @@ import { SkinRoutine } from '../models/SkinRoutine';
 import { SkinScan } from '../models/SkinScan';
 import { buildUserSkincareContext } from '../services/contextService';
 import { generateStructuredRoutinesWithMeta } from '../services/geminiService';
+import { buildProfileSnapshot, evaluatePeriodRules } from '../services/profileRules';
 import { assertValidObjectId, validateObjectIdParam } from '../utils/validation';
 
 const router = Router();
@@ -18,9 +19,11 @@ const stepSchema = z.object({
   category: z.string().trim().min(1).max(60),
   title: z.string().trim().min(1).max(120),
   productSuggestion: z.string().trim().max(150).optional(),
-  keyIngredients: z.array(z.string().trim()).default([]),
+  keyIngredients: z.array(z.string().trim().max(80)).max(12).default([]),
   instructions: z.string().trim().min(1).max(400),
   explanation: z.string().trim().max(400).optional(),
+  status: z.enum(['active', 'paused', 'completed', 'swapped']).optional(),
+  introductionDay: z.number().int().min(1).max(60).optional(),
 });
 
 const updateRoutineSchema = z.object({
@@ -81,6 +84,7 @@ router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
     }
 
     const ctx = await buildUserSkincareContext(req.userId!, { scanId });
+    const profileSnapshot = buildProfileSnapshot(ctx.profile);
     const result = await generateStructuredRoutinesWithMeta(ctx);
     const generated = result.routines;
 
@@ -89,6 +93,9 @@ router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
         generated,
         aiSource: result.aiSource,
         fallbackUsed: result.fallbackUsed,
+        safetyNotes: result.safetyNotes,
+        planSummary: result.planSummary,
+        profileSnapshot,
         disclaimer: result.disclaimer,
       });
       return;
@@ -107,6 +114,9 @@ router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
         generatedBy: 'ai',
         aiSource: result.aiSource,
         fallbackUsed: result.fallbackUsed,
+        profileSnapshot,
+        safetyNotes: result.safetyNotes,
+        planSummary: result.planSummary,
         isActive: true,
       }),
       SkinRoutine.create({
@@ -119,6 +129,9 @@ router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
         generatedBy: 'ai',
         aiSource: result.aiSource,
         fallbackUsed: result.fallbackUsed,
+        profileSnapshot,
+        safetyNotes: result.safetyNotes,
+        planSummary: result.planSummary,
         isActive: true,
       }),
     ]);
@@ -127,6 +140,9 @@ router.post('/generate', aiLimiter, async (req: AuthRequest, res, next) => {
       routines: [amRoutine, pmRoutine],
       aiSource: result.aiSource,
       fallbackUsed: result.fallbackUsed,
+      safetyNotes: result.safetyNotes,
+      planSummary: result.planSummary,
+      profileSnapshot,
       disclaimer: result.disclaimer,
     });
   } catch (err) {
@@ -147,6 +163,15 @@ router.post('/', async (req: AuthRequest, res, next) => {
       res.status(400).json({ error: conflict });
       return;
     }
+    const ruleCheck = evaluatePeriodRules(data.period, data.steps, {
+      skinType: profile?.skinType,
+      currentRoutine: profile?.currentRoutine,
+    });
+    if (ruleCheck.blockingConflicts.length > 0) {
+      res.status(400).json({ error: ruleCheck.blockingConflicts[0], code: 'PROFILE_RULE_CONFLICT' });
+      return;
+    }
+    const profileSnapshot = buildProfileSnapshot(profile);
 
     await SkinRoutine.updateMany(
       { userId: req.userId, period: data.period, isActive: true },
@@ -160,10 +185,13 @@ router.post('/', async (req: AuthRequest, res, next) => {
       rationale: data.rationale,
       steps: data.steps,
       generatedBy: 'custom',
+      profileSnapshot,
+      safetyNotes: ruleCheck.warnings,
+      planSummary: profileSnapshot.planManagement,
       isActive: true,
     });
 
-    res.status(201).json({ routine });
+    res.status(201).json({ routine, safetyNotes: ruleCheck.warnings, profileSnapshot });
   } catch (err) {
     next(err);
   }
@@ -184,6 +212,15 @@ router.put('/:id', validateObjectIdParam('id'), async (req: AuthRequest, res, ne
       res.status(400).json({ error: conflict });
       return;
     }
+    const ruleCheck = evaluatePeriodRules(existing.period, data.steps, {
+      skinType: profile?.skinType,
+      currentRoutine: profile?.currentRoutine,
+    });
+    if (ruleCheck.blockingConflicts.length > 0) {
+      res.status(400).json({ error: ruleCheck.blockingConflicts[0], code: 'PROFILE_RULE_CONFLICT' });
+      return;
+    }
+    const profileSnapshot = buildProfileSnapshot(profile);
 
     if (data.isActive === true) {
       await SkinRoutine.updateMany(
@@ -199,11 +236,18 @@ router.put('/:id', validateObjectIdParam('id'), async (req: AuthRequest, res, ne
 
     const routine = await SkinRoutine.findOneAndUpdate(
       { _id: existing._id, userId: req.userId },
-      { $set: data },
-      { new: true }
+      {
+        $set: {
+          ...data,
+          profileSnapshot,
+          safetyNotes: ruleCheck.warnings,
+          planSummary: profileSnapshot.planManagement,
+        },
+      },
+      { returnDocument: 'after' }
     );
 
-    res.json({ routine });
+    res.json({ routine, safetyNotes: ruleCheck.warnings, profileSnapshot });
   } catch (err) {
     next(err);
   }

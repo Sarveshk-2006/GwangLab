@@ -6,6 +6,7 @@ import { errorHandler } from './middleware/errorHandler';
 import { generalLimiter } from './middleware/rateLimiter';
 import aiRoutes from './routes/ai';
 import authRoutes from './routes/auth';
+import checkInRoutes from './routes/checkIns';
 import ingredientRoutes from './routes/ingredients';
 import notificationRoutes from './routes/notifications';
 import productRoutes from './routes/products';
@@ -37,7 +38,6 @@ export function createApp() {
         }
         if (
           cfg.nodeEnv === 'development' &&
-          cfg.corsOrigins.length === 0 &&
           LOCAL_DEV_ORIGIN_RE.test(origin)
         ) {
           callback(null, true);
@@ -70,6 +70,7 @@ export function createApp() {
   app.use('/api/skin-profile', skinProfileRoutes);
   app.use('/api/routines', routineRoutes);
   app.use('/api/routine-logs', routineLogRoutes);
+  app.use('/api/check-ins', checkInRoutes);
   app.use('/api/ai', aiRoutes);
   app.use('/api/ingredients', ingredientRoutes);
   app.use('/api/products', productRoutes);

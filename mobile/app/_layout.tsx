@@ -13,6 +13,7 @@ import {
   Poppins_600SemiBold,
   Poppins_700Bold,
 } from '@expo-google-fonts/poppins';
+import { Ionicons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -68,6 +69,7 @@ function SplashHandoff({ fontsReady }: { fontsReady: boolean }) {
 
 export default function RootLayout() {
   const [fontsLoaded, fontsError] = useFonts({
+    ...Ionicons.font,
     PlayfairDisplay_600SemiBold,
     PlayfairDisplay_700Bold,
     Poppins_500Medium,
@@ -106,12 +108,17 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>
         <SplashHandoff fontsReady={fontsReady} />
-        <StatusBar style="dark" />
+        <StatusBar style="dark" backgroundColor={COLORS.background} />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: COLORS.background },
             headerTintColor: COLORS.textPrimary,
             headerShadowVisible: false,
+            headerTitleStyle: {
+              fontFamily: 'Poppins_600SemiBold',
+              fontSize: 16,
+              color: COLORS.textPrimary,
+            },
             contentStyle: { backgroundColor: COLORS.background },
           }}
         >
@@ -122,6 +129,7 @@ export default function RootLayout() {
           <Stack.Screen name="onboarding" options={{ title: 'Skin Profile', headerBackVisible: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="chat" options={{ title: 'GwangLab AI Companion' }} />
+          <Stack.Screen name="check-in" options={{ title: 'Check-In & Plan Review' }} />
           <Stack.Screen name="scan-results/[id]" options={{ title: 'Scan Results' }} />
           <Stack.Screen name="scan-compare" options={{ title: 'Compare Scans' }} />
           <Stack.Screen name="scan-history" options={{ title: 'Scan History' }} />

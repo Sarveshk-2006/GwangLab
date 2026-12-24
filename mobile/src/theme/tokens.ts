@@ -1,3 +1,42 @@
+import { Platform, ViewStyle } from 'react-native';
+
+export const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+
+/**
+ * Cross-platform elevation helper: emits `boxShadow` on Web (zero deprecated shadow* warnings)
+ * and native shadow* + elevation props on iOS/Android.
+ */
+export function crossShadow({
+  color = '#C47791',
+  opacity = 0.16,
+  radius = 12,
+  offsetY = 4,
+  elevation = 3,
+}: {
+  color?: string;
+  opacity?: number;
+  radius?: number;
+  offsetY?: number;
+  elevation?: number;
+} = {}): ViewStyle {
+  if (Platform.OS === 'web') {
+    const clean = color.replace('#', '');
+    const r = clean.length === 6 ? parseInt(clean.slice(0, 2), 16) : 196;
+    const g = clean.length === 6 ? parseInt(clean.slice(2, 4), 16) : 119;
+    const b = clean.length === 6 ? parseInt(clean.slice(4, 6), 16) : 145;
+    return {
+      boxShadow: `0px ${offsetY}px ${radius}px rgba(${r}, ${g}, ${b}, ${opacity})`,
+    } as unknown as ViewStyle;
+  }
+  return {
+    shadowColor: color,
+    shadowOpacity: opacity,
+    shadowRadius: radius,
+    shadowOffset: { width: 0, height: offsetY },
+    elevation,
+  };
+}
+
 export const COLORS = {
   background: '#FFF9F5',
   ivory: '#FFFDFB',

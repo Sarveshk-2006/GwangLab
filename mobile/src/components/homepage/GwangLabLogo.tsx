@@ -25,18 +25,29 @@ export function GwangLabLogo({
 
   return (
     <View style={styles.row}>
-      <Image
-        source={LOGO_SOURCE}
-        resizeMode="contain"
-        accessibilityLabel="GwangLab Logo"
+      <View
         style={[
-          styles.symbol,
-          { width: imgWidth, height: imgHeight, borderRadius: Math.min(imgWidth, imgHeight) / 2 },
-          Platform.OS === 'web'
-            ? ({ mixBlendMode: 'multiply' } as unknown as ImageStyle)
-            : undefined,
+          styles.symbolRing,
+          {
+            width: imgWidth + 4,
+            height: imgHeight + 4,
+            borderRadius: (Math.min(imgWidth, imgHeight) + 4) / 2,
+          },
         ]}
-      />
+      >
+        <Image
+          source={LOGO_SOURCE}
+          resizeMode="contain"
+          accessibilityLabel="GwangLab Logo"
+          style={[
+            styles.symbol,
+            { width: imgWidth, height: imgHeight, borderRadius: Math.min(imgWidth, imgHeight) / 2 },
+            Platform.OS === 'web'
+              ? ({ mixBlendMode: 'multiply' } as unknown as ImageStyle)
+              : undefined,
+          ]}
+        />
+      </View>
       {showText && (
         <View style={styles.textWrap}>
           <Text style={[styles.brand, compact && styles.brandCompact]} numberOfLines={1}>
@@ -57,7 +68,16 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+    flexShrink: 1,
+  },
+  symbolRing: {
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.blushSoft,
+    borderWidth: 1,
+    borderColor: '#E5B8C6',
   },
   symbol: {
     flexShrink: 0,
@@ -68,12 +88,12 @@ const styles = StyleSheet.create({
   },
   brand: {
     fontFamily: FONTS.headingSemi,
-    fontSize: 22,
+    fontSize: 21,
     color: COLORS.textPrimary,
     letterSpacing: -0.4,
   },
   brandCompact: {
-    fontSize: 19,
+    fontSize: 17,
   },
   tagline: {
     fontFamily: FONTS.body,

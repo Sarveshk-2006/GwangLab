@@ -294,7 +294,7 @@ export default function ScanScreen() {
     return (
       <View style={styles.cameraWrap}>
         <CameraView ref={cameraRef} style={StyleSheet.absoluteFillObject} facing="front" />
-        <View style={styles.guideOverlay} pointerEvents="none">
+        <View style={[styles.guideOverlay, { pointerEvents: 'none' }]}>
           <Svg width={280} height={360} viewBox="0 0 280 360">
             <Ellipse
               cx={140}

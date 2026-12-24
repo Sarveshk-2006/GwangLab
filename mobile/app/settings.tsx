@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
   Platform,
   ScrollView,
   Share,
@@ -12,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { apiRequest } from '../src/api/client';
-import { Card, PrimaryButton, SecondaryButton } from '../src/components/UI';
+import { Card, Chip, PrimaryButton, SecondaryButton } from '../src/components/UI';
 import { useAuth } from '../src/context/AuthContext';
 import { COLORS, FONTS, RADII, SPACING } from '../src/theme/tokens';
 import {
@@ -25,9 +26,24 @@ const STRICT_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { user, refreshSession, updateSessionToken, signOut } = useAuth();
+  const { user, skinProfile, setSkinProfile, refreshSession, updateSessionToken, signOut } =
+    useAuth();
 
   const [name, setName] = useState(user?.name || '');
+  const [pacing, setPacing] = useState<'gentle' | 'balanced' | 'progressive'>(
+    skinProfile?.planManagement?.pacing || 'balanced'
+  );
+  const [checkInCadence, setCheckInCadence] = useState<'daily' | 'every_other_day' | 'weekly'>(
+    skinProfile?.planManagement?.checkInCadence || 'daily'
+  );
+  const [maxAmSteps, setMaxAmSteps] = useState<number>(
+    skinProfile?.planManagement?.maxAmSteps || 4
+  );
+  const [maxPmSteps, setMaxPmSteps] = useState<number>(
+    skinProfile?.planManagement?.maxPmSteps || 4
+  );
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [planStatus, setPlanStatus] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [savingName, setSavingName] = useState(false);
@@ -85,6 +101,37 @@ export default function SettingsScreen() {
       Alert.alert('Error', err instanceof Error ? err.message : 'Could not update your name.');
     } finally {
       setSavingName(false);
+    }
+  }
+
+  async function handleSavePlanManagement() {
+    setSavingPlan(true);
+    setPlanStatus('');
+    try {
+      const res = await apiRequest<{
+        skinProfile: NonNullable<typeof skinProfile>;
+        nextCheckInDate?: string;
+      }>('/skin-profile', {
+        method: 'PUT',
+        body: JSON.stringify({
+          planManagement: {
+            pacing,
+            checkInCadence,
+            maxAmSteps,
+            maxPmSteps,
+          },
+        }),
+      });
+      setSkinProfile(res.skinProfile);
+      const msg = res.nextCheckInDate
+        ? `Saved. Next check-in reflowed to ${res.nextCheckInDate} (history kept intact).`
+        : 'Plan preferences saved.';
+      setPlanStatus(msg);
+      Alert.alert('Plan Updated', msg);
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Could not update plan preferences.');
+    } finally {
+      setSavingPlan(false);
     }
   }
 
@@ -251,10 +298,17 @@ export default function SettingsScreen() {
   }
 
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: COLORS.background }}
-      contentContainerStyle={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 84 : 0}
     >
+      <ScrollView
+        style={{ flex: 1, backgroundColor: COLORS.background }}
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      >
       <Card style={styles.card}>
         <Text style={styles.heading}>Account Details</Text>
         <TextInput
@@ -262,7 +316,10 @@ export default function SettingsScreen() {
           value={name}
           onChangeText={setName}
           placeholder="Your name"
-          placeholderTextColor={COLORS.textSecondary}
+          placeholderTextColor="#9D8D90"
+          editable
+          cursorColor={COLORS.deepAccent}
+          selectionColor={COLORS.blush}
         />
         <SecondaryButton
           title={savingName ? 'Saving...' : 'Save Name'}
@@ -278,21 +335,89 @@ export default function SettingsScreen() {
           value={currentPassword}
           onChangeText={setCurrentPassword}
           placeholder="Current password"
-          placeholderTextColor={COLORS.textSecondary}
+          placeholderTextColor="#9D8D90"
+          editable
           secureTextEntry
+          cursorColor={COLORS.deepAccent}
+          selectionColor={COLORS.blush}
         />
         <TextInput
           style={styles.input}
           value={newPassword}
           onChangeText={setNewPassword}
           placeholder="New password (8+ characters)"
-          placeholderTextColor={COLORS.textSecondary}
+          placeholderTextColor="#9D8D90"
+          editable
           secureTextEntry
+          cursorColor={COLORS.deepAccent}
+          selectionColor={COLORS.blush}
         />
         <SecondaryButton
           title={changingPassword ? 'Updating...' : 'Update Password'}
           onPress={handleChangePassword}
           disabled={changingPassword}
+        />
+      </Card>
+
+      <Card style={styles.card}>
+        <Text style={styles.heading}>Plan Management & Cadence</Text>
+        <Text style={styles.statusText}>
+          Updates upcoming routine pacing and check-in dates without losing any existing logs.
+        </Text>
+        <Text style={styles.toggleLabel}>Introduction Pacing</Text>
+        <View style={styles.chips}>
+          {(['gentle', 'balanced', 'progressive'] as const).map((opt) => (
+            <Chip
+              key={opt}
+              label={opt.charAt(0).toUpperCase() + opt.slice(1)}
+              selected={pacing === opt}
+              onPress={() => setPacing(opt)}
+            />
+          ))}
+        </View>
+        <Text style={styles.toggleLabel}>Check-In Cadence</Text>
+        <View style={styles.chips}>
+          {(
+            [
+              ['daily', 'Daily'],
+              ['every_other_day', 'Every 2 Days'],
+              ['weekly', 'Weekly'],
+            ] as const
+          ).map(([val, label]) => (
+            <Chip
+              key={val}
+              label={label}
+              selected={checkInCadence === val}
+              onPress={() => setCheckInCadence(val)}
+            />
+          ))}
+        </View>
+        <Text style={styles.toggleLabel}>Max Steps (AM / PM)</Text>
+        <View style={styles.chips}>
+          {[3, 4, 5, 6].map((n) => (
+            <Chip
+              key={`am-${n}`}
+              label={`AM ${n}`}
+              selected={maxAmSteps === n}
+              onPress={() => setMaxAmSteps(n)}
+            />
+          ))}
+        </View>
+        <View style={styles.chips}>
+          {[3, 4, 5, 6].map((n) => (
+            <Chip
+              key={`pm-${n}`}
+              label={`PM ${n}`}
+              selected={maxPmSteps === n}
+              onPress={() => setMaxPmSteps(n)}
+            />
+          ))}
+        </View>
+        {planStatus ? <Text style={styles.statusText}>{planStatus}</Text> : null}
+        <SecondaryButton
+          title={savingPlan ? 'Saving...' : 'Save Plan Preferences'}
+          onPress={handleSavePlanManagement}
+          disabled={savingPlan}
         />
       </Card>
 
@@ -356,7 +481,8 @@ export default function SettingsScreen() {
           textStyle={{ color: COLORS.danger }}
         />
       </Card>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -393,7 +519,9 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     paddingHorizontal: 12,
     paddingVertical: 10,
+    minHeight: 46,
     fontFamily: FONTS.body,
+    fontSize: 14,
     color: COLORS.textPrimary,
   },
   toggleRow: {
@@ -403,5 +531,6 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   toggleLabel: { fontFamily: FONTS.bodyMedium, fontSize: 14, color: COLORS.textPrimary },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   statusText: { fontFamily: FONTS.body, fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
 });

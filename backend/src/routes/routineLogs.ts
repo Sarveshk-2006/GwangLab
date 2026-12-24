@@ -1,8 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { AuthRequest, requireAuth } from '../middleware/auth';
-import { RoutineLog } from '../models/RoutineLog';
+import { RoutineAdjustment } from '../models/RoutineAdjustment';
+import { RoutineLog, StepFeedbackReaction } from '../models/RoutineLog';
+import { SkinProfile } from '../models/SkinProfile';
 import { SkinRoutine } from '../models/SkinRoutine';
+import { buildProfileSnapshot } from '../services/profileRules';
 import { assertValidObjectId, resolveDateKey, toUtcDateKey } from '../utils/validation';
 
 const router = Router();
@@ -86,6 +89,102 @@ router.post('/undo', async (req: AuthRequest, res, next) => {
     await log.save();
 
     res.json({ log });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const stepFeedbackSchema = z.object({
+  routineId: z.string(),
+  dateKey: z.string().optional(),
+  stepOrder: z.number().int().min(1),
+  reaction: z.enum(['none', 'dryness', 'stinging', 'redness', 'irritation', 'breakout', 'skipped']),
+  note: z.string().trim().max(240).optional(),
+});
+
+const REACTION_ADJUSTMENT_TRIGGERS = new Set<StepFeedbackReaction>([
+  'stinging',
+  'redness',
+  'irritation',
+  'breakout',
+]);
+
+router.post('/feedback', async (req: AuthRequest, res, next) => {
+  try {
+    const { routineId, dateKey, stepOrder, reaction, note } = stepFeedbackSchema.parse(req.body);
+    assertValidObjectId(routineId, 'routineId');
+    const safeDateKey = resolveDateKey(dateKey);
+
+    const routine = await SkinRoutine.findOne({ _id: routineId, userId: req.userId }).lean();
+    if (!routine) {
+      res.status(404).json({ error: 'Routine not found' });
+      return;
+    }
+
+    const totalSteps = routine.steps.length;
+    let log = await RoutineLog.findOne({
+      userId: req.userId,
+      routineId,
+      dateKey: safeDateKey,
+    });
+
+    if (!log) {
+      log = await RoutineLog.create({
+        userId: req.userId,
+        routineId,
+        period: routine.period,
+        dateKey: safeDateKey,
+        completedSteps: [],
+        skippedSteps: reaction === 'skipped' ? [stepOrder] : [],
+        feedback: [{ stepOrder, reaction, note, loggedAt: new Date() }],
+        totalSteps,
+        completedAll: false,
+      });
+    } else {
+      if (reaction === 'skipped') {
+        const skipSet = new Set(log.skippedSteps || []);
+        skipSet.add(stepOrder);
+        log.skippedSteps = Array.from(skipSet).sort((a, b) => a - b);
+        log.completedSteps = log.completedSteps.filter((s) => s !== stepOrder);
+        log.completedAll = totalSteps > 0 && log.completedSteps.length >= totalSteps;
+      }
+      log.feedback = [...(log.feedback || []), { stepOrder, reaction, note, loggedAt: new Date() }];
+      log.totalSteps = totalSteps;
+      await log.save();
+    }
+
+    let adjustment = null;
+    if (REACTION_ADJUSTMENT_TRIGGERS.has(reaction)) {
+      const profile = await SkinProfile.findOne({ userId: req.userId }).lean();
+      const snapshot = buildProfileSnapshot(profile);
+      const flaggedStep = routine.steps.find((s) => s.order === stepOrder);
+      adjustment = await RoutineAdjustment.create({
+        userId: req.userId,
+        routineId: routine._id,
+        period: routine.period,
+        trigger: 'reaction_trigger',
+        status: 'pending',
+        flaggedStepOrder: stepOrder,
+        summary: `Pause "${flaggedStep?.title || `Step ${stepOrder}`}" after ${reaction}`,
+        reason: `You reported "${reaction}" on ${routine.period} step ${stepOrder}. Pausing this step protects your ${snapshot.skinType || 'skin'} barrier while keeping all prior logs intact.`,
+        changes: [
+          {
+            field: `${routine.period}.step[${stepOrder}].status`,
+            from: flaggedStep?.status || 'active',
+            to: 'paused',
+          },
+          {
+            field: 'planManagement.pacing',
+            from: snapshot.planManagement.pacing,
+            to: 'gentle',
+          },
+        ],
+        currentRoutineUpdated: false,
+        profileSnapshot: snapshot,
+      });
+    }
+
+    res.json({ log, adjustment });
   } catch (err) {
     next(err);
   }

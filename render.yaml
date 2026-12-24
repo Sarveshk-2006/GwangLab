@@ -1,0 +1,54 @@
+# GwangLab $0 Free-Tier Render Blueprint
+# - `gwanglab-backend`: Render Free Docker Web Service (512 MB RAM, spins down after 15 min idle).
+# - Database: MongoDB Atlas M0 Free Cluster (512 MB permanent free tier — NO 30-day expiry).
+# - Media / PFPs: Stored durably in MongoDB `users.avatarDataUrl` (<=350 KB, magic-byte verified)
+#   so avatars never vanish on container redeploys.
+# - `cv-service` (MediaPipe + OpenCV, ~1.4 GB image): Host separately on Hugging Face Spaces
+#   Free Docker CPU (16 GB RAM, 2 vCPU) and set `CV_SERVICE_URL` + `CV_SERVICE_API_KEY` below.
+# Set all `sync: false` secrets directly in the Render Dashboard. Never commit secrets.
+
+services:
+  - type: web
+    name: gwanglab-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5000"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ALLOW_DEV_RESET_CODE
+        value: "false"
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: CV_SERVICE_TIMEOUT_MS
+        value: "25000"
+      - key: CV_SERVICE_URL
+        sync: false
+      - key: CV_SERVICE_API_KEY
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        value: no-reply@gwanglab.app
