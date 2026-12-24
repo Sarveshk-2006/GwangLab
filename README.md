@@ -2,6 +2,8 @@
 
 ### AI-Powered Korean Skincare Companion (Cosmetic Image-Based Indicators & Personalized Routines)
 
+> **Live Web App:** [https://gwanglab-mobile.vercel.app](https://gwanglab-mobile.vercel.app)
+
 GwangLab is a three-service Korean skincare (K-Beauty) mobile platform built with **React Native + Expo 52**, a **Node.js + Express + TypeScript** REST API backed by **MongoDB Atlas**, and a private **Python 3.12 + FastAPI + MediaPipe Face Landmarker** computer vision microservice (`kglow-mp478-lab-v2.0.0`).
 
 > **Current status:** Code-complete across Phases 1–11 (backend `43/43`, mobile `15/15`, `expo-doctor` `18/18`, `cv-service` `10/10` + synthetic/portrait PoC passing). **Pending manual gates before merging to `main`:** rotated live `backend/.env` (MongoDB Atlas + Gemini E2E), offline backup, personal negative-photo threshold calibration, and Expo Go real-device QA. Dockerfiles and `mobile/eas.json` are templates not yet build-tested in this environment.

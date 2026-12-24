@@ -1,5 +1,7 @@
 # GwangLab $0 Free-Tier Production Deployment Runbook
 
+> **Live Web App:** [https://gwanglab-mobile.vercel.app](https://gwanglab-mobile.vercel.app)
+
 This runbook deploys the complete `GwangLab` stack using **permanent free-tier services** (no 30-day expiring databases, no paid starter plans, no ephemeral local disk storage).
 
 > **Security rule:** Never commit `.env` files, API keys, MongoDB URIs, `JWT_SECRET`, or `CV_SERVICE_API_KEY`. Always rotate any credential ever stored locally or in PDFs/docs.
@@ -36,7 +38,7 @@ This runbook deploys the complete `GwangLab` stack using **permanent free-tier s
 | `CV_SERVICE_URL` | Your HF Space HTTPS URL (e.g. `https://<user>-gwanglab-cv.hf.space`) |
 | `CV_SERVICE_API_KEY` | Shared secret matching `cv-service` |
 | `CV_SERVICE_TIMEOUT_MS` | `25000` (gives extra headroom for cold wakes) |
-| `CORS_ORIGINS` | Exact deployed web origin(s), e.g. `https://gwanglab.vercel.app` (comma-separated, no trailing slash) |
+| `CORS_ORIGINS` | Exact deployed web origin(s), e.g. `https://gwanglab-mobile.vercel.app` (comma-separated, no trailing slash) |
 | `GOOGLE_CLIENT_ID` | Optional (Google Sign-In) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Optional (password reset emails) |
 
